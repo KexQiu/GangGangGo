@@ -11,14 +11,11 @@ export type ToiletLiveActivityRecoveryDependencies = {
   readState: () => ToiletLiveActivityRecoveryState;
   reconcile: (session: ActiveToiletTimerSession, elapsedSeconds: number) => Promise<string | null | undefined>;
   setActivityId: (activityId: string | null) => void | Promise<void>;
-  waitUntilHydrated: () => Promise<void>;
 };
 
 export async function recoverToiletLiveActivityState(
   dependencies: ToiletLiveActivityRecoveryDependencies,
 ): Promise<void> {
-  await dependencies.waitUntilHydrated();
-
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const state = dependencies.readState();
     const recoveryIdentity = getRecoveryIdentity(state);
@@ -45,6 +42,7 @@ function getRecoveryIdentity(state: ToiletLiveActivityRecoveryState): string {
   const { session } = state;
   return JSON.stringify([
     state.isEnabled,
+    session?.id ?? null,
     session?.startedAt ?? null,
     session?.baseElapsedSeconds ?? null,
     session?.isPaused ?? null,

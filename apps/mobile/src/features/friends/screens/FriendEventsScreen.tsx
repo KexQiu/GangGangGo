@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
-import { BellRing, MessageCircle, TimerReset, UserRound } from 'lucide-react-native';
-import { useCallback } from 'react';
+import { MessageCircle, TimerReset, UserRound } from 'lucide-react-native';
+import { useCallback, useEffect, useReducer } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import type { FriendEvent, FriendNudgeAckStatus, FriendNudgeType } from '@xiaotidu/contracts';
@@ -13,9 +13,12 @@ import { PressableScale } from '../../../components/feedback/PressableScale';
 import { ProfileAvatar } from '../../../components/ProfileAvatar';
 import { Screen } from '../../../components/Screen';
 import { useCurrentUserQuery } from '../../account/accountQueries';
+import { useAuthStore } from '../../account/authStore';
 import { routes } from '../../../navigation/routes';
 import { useForegroundFocus } from '../../../navigation/useForegroundFocus';
 import { useAppTheme } from '../../../theme/themeProvider';
+import { getFriendReplyOptions } from '../friendReplyOptions';
+import { getFriendHistoryFeedback } from '../friendHistoryFeedback';
 import {
   useAckFriendNudgeMutation,
   useFriendEventsQuery,
@@ -32,7 +35,6 @@ const nudgeCopies: Record<FriendNudgeType, string> = {
   not_blank: '记一笔就好',
   posture: '肩颈放松',
 };
-const ackStatuses: FriendNudgeAckStatus[] = ['received', 'later', 'done'];
 const ackCopies: Record<FriendNudgeAckStatus, string> = {
   done: '已完成',
   later: '等会儿',
@@ -43,23 +45,49 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
   const router = useRouter();
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
-  const currentUser = useCurrentUserQuery().data;
+  const authReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
+  const signedIn = useAuthStore((state) => Boolean(state.accessToken));
+  const account = useCurrentUserQuery();
+  const currentUser = authReady && signedIn ? account.data : undefined;
   const { isAppActive, isFocused } = useForegroundFocus();
   const shouldPoll = Boolean(currentUser && friendUserId && isAppActive && isFocused);
   const friendQuery = useFriendQuery(friendUserId);
-  const friendNotFound = friendQuery.error instanceof ApiClientError && friendQuery.error.status === 404;
+  const friendNotFound = !friendUserId || noFriendAccess(friendQuery.error);
   const eventsQuery = useFriendEventsQuery(friendUserId, {
-    refetchInterval: shouldPoll ? pollIntervalMs : false,
+    enabled: Boolean(currentUser && !friendNotFound),
+    refetchInterval: shouldPoll && !friendNotFound ? pollIntervalMs : false,
   });
   const sendNudge = useSendFriendNudgeMutation(friendUserId);
   const ackNudge = useAckFriendNudgeMutation(friendUserId);
-  const detail = friendQuery.data?.friend;
+  const unavailable = friendNotFound || noFriendAccess(eventsQuery.error);
+  const detail = unavailable ? undefined : friendQuery.data?.friend;
   const friend = detail?.friend;
   const name = friend?.nickname ?? '好友互动';
   const canSend = Boolean(
     friendUserId && detail?.friendSettings.nudgesEnabled && detail.friendSettings.nudgeDailyLimit > 0,
   );
   const isMutating = sendNudge.isPending || ackNudge.isPending;
+  const showHistory = Boolean(currentUser && !unavailable && (detail || eventsQuery.data));
+  const accountFailed = !currentUser && (account.isError || account.isPaused);
+  const profileFailed = friendQuery.isError || friendQuery.isPaused;
+  const feedback = getFriendHistoryFeedback(eventsQuery);
+  const historyNotice = feedback ? (
+    <View style={eventsQuery.items.length ? styles.historyNotice : styles.emptyTimeline}>
+      <Text accessibilityLiveRegion="polite" style={styles.emptyTitle}>
+        {feedback.title}
+      </Text>
+      {feedback.body ? <Text style={styles.emptyText}>{feedback.body}</Text> : null}
+      {feedback.retry ? (
+        <AppButton
+          disabled={eventsQuery.isFetching}
+          onPress={() => void (feedback.retry === 'older' ? eventsQuery.fetchNextPage() : eventsQuery.refetch())}
+          variant="secondary"
+        >
+          {feedback.retry === 'older' ? '重试加载更早互动' : '重新读取互动'}
+        </AppButton>
+      ) : null}
+    </View>
+  ) : null;
 
   const renderEvent = useCallback(
     ({ item }: { item: FriendEvent }) => (
@@ -78,7 +106,7 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
       <AppTopBar
         fallbackHref={routes.friends}
         right={
-          friendUserId ? (
+          currentUser && friendUserId && !unavailable ? (
             <PressableScale
               accessibilityLabel="查看好友资料"
               onPress={() => router.push(routes.friend(friendUserId))}
@@ -92,7 +120,20 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
       />
 
       <View style={styles.content}>
-        {!currentUser ? (
+        {!authReady || (signedIn && !currentUser && !accountFailed) ? (
+          <Text style={styles.loadingText}>正在打开好友互动…</Text>
+        ) : null}
+
+        {authReady && signedIn && accountFailed ? (
+          <AppCard style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>暂时没能读取账号信息</Text>
+            <AppButton disabled={account.isFetching} onPress={() => void account.refetch()}>
+              再试一次
+            </AppButton>
+          </AppCard>
+        ) : null}
+
+        {authReady && !signedIn ? (
           <AppCard style={styles.emptyCard}>
             <MessageCircle color={colors.privacy} size={28} strokeWidth={2.4} />
             <Text style={styles.emptyTitle}>先登录小提督</Text>
@@ -101,18 +142,28 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
           </AppCard>
         ) : null}
 
-        {currentUser && friendQuery.isPending ? <Text style={styles.loadingText}>正在加载好友信息…</Text> : null}
+        {currentUser && !showHistory && !unavailable && !profileFailed ? (
+          <Text style={styles.loadingText}>正在读取好友信息…</Text>
+        ) : null}
 
-        {currentUser && friendQuery.error ? (
+        {currentUser && unavailable ? (
           <AppCard style={styles.emptyCard}>
             <MessageCircle color={colors.privacy} size={28} strokeWidth={2.4} />
-            <Text style={styles.emptyTitle}>{friendNotFound ? '找不到这位好友了' : '这会儿没能加载好友信息'}</Text>
-            <Text style={styles.emptyText}>{friendQuery.error.message}</Text>
+            <Text style={styles.emptyTitle}>找不到这位好友了</Text>
             <AppButton onPress={() => router.replace(routes.friends)}>回到好友列表</AppButton>
           </AppCard>
         ) : null}
 
-        {currentUser && detail ? (
+        {currentUser && !unavailable && profileFailed ? (
+          <View style={styles.historyNotice}>
+            <Text style={styles.emptyText}>这次没能更新好友资料。</Text>
+            <AppButton disabled={friendQuery.isFetching} onPress={() => void friendQuery.refetch()} variant="secondary">
+              重新读取好友资料
+            </AppButton>
+          </View>
+        ) : null}
+
+        {showHistory ? (
           <View style={styles.timelineShell}>
             <View style={styles.friendHeader}>
               <ProfileAvatar avatarUrl={friend?.avatarUrl ?? null} nickname={name} size="sm" />
@@ -126,52 +177,55 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
               contentContainerStyle={styles.eventContent}
               data={eventsQuery.items}
               keyExtractor={(event) => event.id}
-              ListEmptyComponent={
-                <View style={styles.emptyTimeline}>
-                  <BellRing color={colors.privacy} size={28} strokeWidth={2.4} />
-                  <Text style={styles.emptyTitle}>还没有互动</Text>
-                  <Text style={styles.emptyText}>想打个招呼？可以先发个小暗号。</Text>
-                </View>
-              }
+              ListEmptyComponent={historyNotice}
               ListHeaderComponent={
-                eventsQuery.hasNextPage ? (
-                  <AppButton
-                    disabled={eventsQuery.isFetchingNextPage}
-                    onPress={() => void eventsQuery.fetchNextPage()}
-                    style={styles.olderButton}
-                    variant="secondary"
-                  >
-                    {eventsQuery.isFetchingNextPage ? '加载中...' : '加载更早互动'}
-                  </AppButton>
-                ) : null
+                <>
+                  {eventsQuery.items.length ? historyNotice : null}
+                  {eventsQuery.hasNextPage && feedback?.retry !== 'older' ? (
+                    <AppButton
+                      disabled={eventsQuery.isFetching}
+                      onPress={() => void eventsQuery.fetchNextPage()}
+                      style={styles.olderButton}
+                      variant="secondary"
+                    >
+                      {eventsQuery.isFetchingNextPage ? '正在读取…' : '加载更早互动'}
+                    </AppButton>
+                  ) : null}
+                </>
               }
               renderItem={renderEvent}
               showsVerticalScrollIndicator={false}
               style={styles.eventList}
             />
 
-            <View style={styles.composer}>
-              <Text style={styles.composerTitle}>发个小暗号</Text>
-              {!canSend ? <Text style={styles.composerHint}>这位好友目前不收小暗号。</Text> : null}
-              <View style={styles.nudgeGrid}>
-                {nudgeTypes.map((type) => (
-                  <AppButton
-                    disabled={!canSend || isMutating}
-                    key={type}
-                    onPress={() => sendNudge.mutate(type)}
-                    style={styles.nudgeButton}
-                    variant="secondary"
-                  >
-                    {nudgeCopies[type]}
-                  </AppButton>
-                ))}
+            {detail ? (
+              <View style={styles.composer}>
+                <Text style={styles.composerTitle}>发个小暗号</Text>
+                {!canSend ? <Text style={styles.composerHint}>这位好友目前不收小暗号。</Text> : null}
+                <View style={styles.nudgeGrid}>
+                  {nudgeTypes.map((type) => (
+                    <AppButton
+                      disabled={!canSend || isMutating}
+                      key={type}
+                      onPress={() => sendNudge.mutate(type)}
+                      style={styles.nudgeButton}
+                      variant="secondary"
+                    >
+                      {nudgeCopies[type]}
+                    </AppButton>
+                  ))}
+                </View>
               </View>
-            </View>
+            ) : null}
           </View>
         ) : null}
       </View>
     </Screen>
   );
+}
+
+function noFriendAccess(error: unknown) {
+  return error instanceof ApiClientError && (error.status === 403 || error.status === 404);
 }
 
 function EventRow({
@@ -188,6 +242,14 @@ function EventRow({
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
   const isOutgoing = event.fromUser.id === currentUserId;
+  const reply = getFriendReplyOptions(event, currentUserId);
+  const deadline = reply?.until;
+  const [, refreshActions] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const timer = setTimeout(refreshActions, Math.max(0, deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [deadline]);
 
   if (event.kind === 'toilet_finished') {
     return (
@@ -204,8 +266,7 @@ function EventRow({
     );
   }
 
-  const canAck = !isOutgoing && !event.ack && new Date(event.expiresAt).getTime() > Date.now();
-  const ackLabel = event.ack ? `${isOutgoing ? '对方' : '我'}${ackCopies[event.ack.status]}` : null;
+  const ackLabel = event.ack ? `${isOutgoing ? '对方' : '你'}回了「${ackCopies[event.ack.status]}」` : null;
   return (
     <View style={[styles.eventRow, isOutgoing ? styles.eventRowOutgoing : styles.eventRowIncoming]}>
       <ProfileAvatar
@@ -225,13 +286,17 @@ function EventRow({
             ) : null}
           </View>
         </View>
-        {canAck ? (
+        {reply && event.ack ? <Text style={styles.revisionHint}>想换个回复？还可以改一次。</Text> : null}
+        {reply ? (
           <View style={styles.ackActions}>
-            {ackStatuses.map((status) => (
+            {reply.statuses.map((status) => (
               <AppButton
                 disabled={isMutating}
                 key={status}
-                onPress={() => onAck(status)}
+                onPress={() => {
+                  if (Date.now() < reply.until) onAck(status);
+                  else refreshActions();
+                }}
                 style={styles.ackButton}
                 variant="secondary"
               >
@@ -263,10 +328,11 @@ type ThemeColors = ReturnType<typeof useAppTheme>['colors'];
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    ackActions: { flexDirection: 'row', gap: 8, marginTop: 6 },
+    ackActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
     ackButton: { minHeight: 36, paddingHorizontal: 10 },
     ackTag: { color: colors.primaryPressed, fontSize: 12, fontWeight: '900' },
     ackTagOutgoing: { color: colors.primaryForeground },
+    revisionHint: { color: colors.textMuted, fontSize: 12, marginTop: 6 },
     bubble: { borderRadius: 14, gap: 6, paddingHorizontal: 14, paddingVertical: 10 },
     bubbleGroup: { maxWidth: '78%' },
     bubbleGroupIncoming: { alignItems: 'flex-start' },
@@ -282,6 +348,7 @@ function createStyles(colors: ThemeColors) {
     emptyCard: { alignItems: 'center', gap: 12 },
     emptyText: { color: colors.textMuted, fontSize: 14, fontWeight: '600', lineHeight: 21, textAlign: 'center' },
     emptyTimeline: { alignItems: 'center', flex: 1, gap: 10, justifyContent: 'center', paddingVertical: 28 },
+    historyNotice: { alignItems: 'center', gap: 8, paddingVertical: 8 },
     emptyTitle: { color: colors.text, fontSize: 18, fontWeight: '900' },
     eventContent: { flexGrow: 1, gap: 12, justifyContent: 'flex-end', paddingBottom: 16, paddingTop: 10 },
     eventList: { flex: 1 },

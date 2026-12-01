@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Bell, Monitor, Moon, ShieldCheck, Smartphone, Sun, Volume2 } from 'lucide-react-native';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { AppButton } from '../../src/components/AppButton';
 import { AppCard } from '../../src/components/AppCard';
@@ -9,6 +10,8 @@ import { OptionRow } from '../../src/components/OptionRow';
 import { PageHeader } from '../../src/components/PageHeader';
 import { Screen } from '../../src/components/Screen';
 import { useAppSettingsStore } from '../../src/features/settings/appSettingsStore';
+import { isToiletLiveActivitySupported } from '../../src/features/toilet/toiletLiveActivity';
+import { useForegroundFocus } from '../../src/navigation/useForegroundFocus';
 import { routes } from '../../src/navigation/routes';
 import { useAppTheme } from '../../src/theme/themeProvider';
 import { type ThemeMode } from '../../src/theme/themeStore';
@@ -49,6 +52,18 @@ export default function SettingsScreen() {
   const setToiletStageNotificationEnabled = useAppSettingsStore((state) => state.setToiletStageNotificationEnabled);
   const setToiletStageSoundEnabled = useAppSettingsStore((state) => state.setToiletStageSoundEnabled);
   const styles = createStyles(theme.colors);
+  const { isFocused, isAppActive } = useForegroundFocus();
+  const [activityAvailable, setActivityAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !isFocused || !isAppActive) return;
+    let current = true;
+    void isToiletLiveActivitySupported().then((available) => {
+      if (current) setActivityAvailable(available);
+    });
+    return () => {
+      current = false;
+    };
+  }, [isFocused, isAppActive]);
 
   return (
     <Screen>
@@ -96,28 +111,35 @@ export default function SettingsScreen() {
           查看安全说明
         </AppButton>
 
-        <View style={styles.divider} />
+        {Platform.OS === 'ios' ? (
+          <>
+            <View style={styles.divider} />
 
-        <View style={styles.settingLine}>
-          <Smartphone color={theme.colors.privacy} size={20} strokeWidth={2.3} />
-          <View style={styles.settingText}>
-            <Text style={styles.settingTitle}>灵动岛计时</Text>
-            <Text style={styles.settingDescription}>
-              开启后会在受支持的 iPhone 锁屏和灵动岛显示计时，旁人可能看到。如不希望显示，可关闭。
-            </Text>
-          </View>
-          <Switch
-            accessibilityLabel="灵动岛计时"
-            ios_backgroundColor={theme.colors.border}
-            onValueChange={setToiletLiveActivityEnabled}
-            thumbColor={toiletLiveActivityEnabled ? theme.colors.primary : theme.colors.surface}
-            trackColor={{
-              false: theme.colors.border,
-              true: theme.colors.primarySoft,
-            }}
-            value={toiletLiveActivityEnabled}
-          />
-        </View>
+            <View style={styles.settingLine}>
+              <Smartphone color={theme.colors.privacy} size={20} strokeWidth={2.3} />
+              <View style={styles.settingText}>
+                <Text style={styles.settingTitle}>灵动岛计时</Text>
+                <Text style={styles.settingDescription}>
+                  {activityAvailable === false
+                    ? '这台 iPhone 目前无法显示实时活动。你仍然可以在 App 里计时。'
+                    : '打开后，旁人也可能在锁屏上看到计时。关掉就会收起，App 里照常计时。'}
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="灵动岛计时"
+                disabled={activityAvailable !== true && !toiletLiveActivityEnabled}
+                ios_backgroundColor={theme.colors.border}
+                onValueChange={setToiletLiveActivityEnabled}
+                thumbColor={toiletLiveActivityEnabled ? theme.colors.primary : theme.colors.surface}
+                trackColor={{
+                  false: theme.colors.border,
+                  true: theme.colors.primarySoft,
+                }}
+                value={toiletLiveActivityEnabled}
+              />
+            </View>
+          </>
+        ) : null}
 
         <View style={styles.divider} />
 

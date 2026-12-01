@@ -102,10 +102,12 @@ export type UserSummary = z.infer<typeof userSummarySchema>;
 export const userProfileSchema = userSummarySchema.extend({ timezone: z.string().min(1) }).meta({ id: 'UserProfile' });
 export type UserProfile = z.infer<typeof userProfileSchema>;
 
+export const maxProfileNicknameLength = 20;
+
 export const updateUserProfileRequestSchema = z
   .object({
     avatarUrl: avatarConfigSchema.nullable().optional(),
-    nickname: z.string().trim().min(1).max(20).nullable().optional(),
+    nickname: z.string().trim().min(1).max(maxProfileNicknameLength).nullable().optional(),
     timezone: z.string().trim().min(1).max(64).optional(),
   })
   .strict()

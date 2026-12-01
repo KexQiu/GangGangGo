@@ -56,13 +56,11 @@ export function useFriendDataQuery(friendUserId: string | undefined, options: Qu
 }
 
 export function useFriendInvitePreviewQuery(token: string | undefined, options: QueryOptions = {}) {
-  const query = useQuery({
+  return useQuery({
     enabled: Boolean((options.enabled ?? true) && token),
     queryFn: ({ signal }) => friendsApi.getInvitePreview(requireValue(token), signal),
     queryKey: friendQueryKeys.invite(token ?? 'missing'),
   });
-  useQueryErrorNotification(query.error);
-  return query;
 }
 
 export function useFriendEventsQuery(friendUserId: string | undefined, options: QueryOptions = {}) {
@@ -102,7 +100,6 @@ export function useAcceptFriendInviteMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (token: string) => friendsApi.acceptInvite(token, requireValue(accessToken)),
-    onError: notifyUserError,
     onSuccess: async () => {
       trackGrowthEvent('friend_invite_accepted', { source: 'friend' });
       await queryClient.invalidateQueries({ queryKey: friendQueryKeys.list(userId ?? 'anonymous') });

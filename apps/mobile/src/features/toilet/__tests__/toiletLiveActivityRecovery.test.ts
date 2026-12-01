@@ -17,24 +17,6 @@ describe('Live Activity launch recovery', () => {
     };
   });
 
-  it('waits for persisted state before reconciling an active timer', async () => {
-    let finishHydration: (() => void) | undefined;
-    const hydration = new Promise<void>((resolve) => {
-      finishHydration = resolve;
-    });
-    const harness = createHarness(() => state, { waitUntilHydrated: () => hydration });
-
-    const recovery = recoverToiletLiveActivityState(harness.dependencies);
-    await Promise.resolve();
-    expect(harness.reconcile).not.toHaveBeenCalled();
-
-    finishHydration?.();
-    await recovery;
-
-    expect(harness.reconcile).toHaveBeenCalledWith(state.session, 120);
-    expect(state.session?.liveActivityId).toBe('recovered-activity');
-  });
-
   it('ends orphan activities when no timer should be displayed', async () => {
     state = { isEnabled: true, session: null };
     const harness = createHarness(() => state);
@@ -134,7 +116,6 @@ function createHarness(
       const current = readState().session;
       if (current) current.liveActivityId = activityId;
     },
-    waitUntilHydrated: async () => undefined,
     ...overrides,
   };
 

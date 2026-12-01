@@ -17,7 +17,7 @@ import { startReminderLifecycle } from '../src/features/reminders/reminderLifecy
 import { useReminderStore } from '../src/features/reminders/reminderStore';
 import { subscribeToLocalDataChanges } from '../src/features/sync/localDataEvents';
 import { syncCoordinator } from '../src/features/sync/syncCoordinator';
-import { recoverToiletLiveActivityAfterLaunch } from '../src/features/toilet/toiletLiveActivity';
+import { startToiletLiveActivityLifecycle } from '../src/features/toilet/toiletLiveActivity';
 import { startToiletStageNotificationLifecycle } from '../src/features/toilet/toiletStageNotificationLifecycle';
 import { useToiletStore } from '../src/features/toilet/toiletStore';
 import { useTrainingStore } from '../src/features/training/trainingStore';
@@ -37,6 +37,7 @@ function RootStack() {
 
   useEffect(() => {
     const stopReminders = startReminderLifecycle();
+    const stopLiveActivity = startToiletLiveActivityLifecycle();
     const stopTimerReminders = startToiletStageNotificationLifecycle();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void flushGrowthEvents();
@@ -47,6 +48,7 @@ function RootStack() {
     return () => {
       subscription.remove();
       stopReminders();
+      stopLiveActivity();
       stopTimerReminders();
       unsubscribeDataChanges();
     };
@@ -61,7 +63,6 @@ function RootStack() {
   useEffect(() => {
     configureNotificationHandler();
     startWatchConnectivityEventListener();
-    void recoverToiletLiveActivityAfterLaunch().catch(() => undefined);
     return subscribeToFriendNotificationResponses((friendUserId) => {
       router.push(routes.friendEvents(friendUserId));
     });
