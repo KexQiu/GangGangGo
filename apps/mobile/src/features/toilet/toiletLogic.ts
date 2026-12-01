@@ -50,7 +50,7 @@ export function getToiletStageCopy(stage: ToiletTimerStage): {
     case 'strong_warning':
       return {
         description: '已持续 10 分钟，请先结束，避免长时间坐着或用力。',
-        title: '别再加班了',
+        title: '先收工吧',
       };
     case 'overtime':
       return {
@@ -108,8 +108,8 @@ function getToiletLiveActivityStageCopy(stage: ToiletTimerStage): {
       };
     case 'strong_warning':
       return {
-        stageMessage: '别再加班了',
-        stageTitle: '别再加班了',
+        stageMessage: '先收工吧',
+        stageTitle: '先收工吧',
       };
     case 'overtime':
       return {

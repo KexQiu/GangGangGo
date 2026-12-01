@@ -21,7 +21,7 @@ describe('friend data calendar presentation', () => {
       ],
       selected: true,
     });
-    expect(marked[day.date]?.accessibilityLabel).toContain('菊花抬未授权');
+    expect(marked[day.date]?.accessibilityLabel).toContain('菊花抬未分享');
     expect(marked[day.date]?.accessibilityLabel).not.toContain('2 次');
   });
 

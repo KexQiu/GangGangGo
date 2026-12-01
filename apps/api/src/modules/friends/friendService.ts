@@ -551,7 +551,7 @@ export function createDrizzleFriendService(
           })
           .returning({ count: friendNudgeDailyCounters.count });
         if (!counter || counter.count > recipientSettings.nudgeDailyLimit) {
-          throw new ApiError(429, 'rate_limited', '今天已经轻轻戳够了，明天再来。');
+          throw new ApiError(429, 'rate_limited', '今天的小暗号发够了，明天再发吧。');
         }
         const [event] = await transaction
           .insert(friendEvents)
@@ -572,7 +572,7 @@ export function createDrizzleFriendService(
       await notifySafely(pushNotificationService, {
         body: nudgeMessages[input.type],
         data: { eventId: created.id, friendUserId: currentUser.id, kind: 'friend-nudge', type: input.type },
-        title: '好友轻轻戳了你一下',
+        title: '好友给你发了个小暗号',
         userId: friendUserId,
       });
       const usersById = new Map<string, UserSummary>([

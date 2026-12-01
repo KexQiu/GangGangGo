@@ -192,7 +192,7 @@ enum WatchToiletStage: String {
     case .strongWarning:
       return "差不多该收工了"
     case .overtime:
-      return "蹲会儿长会了"
+      return "该收工了"
     case .severeWarning:
       return "真的该收工了"
     }
@@ -263,10 +263,10 @@ extension WatchTodayState {
 
   var actionLockedBody: String {
     if !account.isLoggedIn {
-      return "先在 iPhone 上登录小提督，手表就能同步今日低敏状态。"
+      return "在 iPhone 上登录小提督，就能把今天的概况同步过来。"
     }
 
-    return "请在 iPhone 上刷新账号状态后再试。手表仍会显示今日低敏状态。"
+    return "今天的概况还可以看。想操作的话，在 iPhone 上打开「我的」里的 Apple Watch 页面，点一下同步。"
   }
 
   func currentToiletElapsedSeconds(now: Date = Date()) -> Int {

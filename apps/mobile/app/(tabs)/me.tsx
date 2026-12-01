@@ -98,7 +98,7 @@ export default function MeScreen() {
 
   return (
     <Screen>
-      <PageHeader subtitle="账号、设置和已开通的能力都在这里。" title="我的" />
+      <PageHeader title="我的" />
       <PageStack gap="loose">
         <AppCard style={styles.profileCard}>
           <View style={styles.profileTop}>
@@ -108,7 +108,11 @@ export default function MeScreen() {
                 {user?.nickname ?? (accessToken ? '已登录账号' : '还没登录小提督')}
               </Text>
               <Text style={styles.profileStatus}>
-                {authIsLoading ? '正在处理账号…' : accessToken ? '已登录' : '登录后同步完整健康记录'}
+                {authIsLoading
+                  ? '稍等，正在更新登录状态…'
+                  : accessToken
+                    ? '已登录'
+                    : '想在别的设备看记录？登录后就能同步。'}
               </Text>
             </View>
           </View>
@@ -118,7 +122,7 @@ export default function MeScreen() {
               <View style={styles.userIdBox}>
                 <Text style={styles.userIdLabel}>用户 ID</Text>
                 <Text numberOfLines={1} selectable style={styles.userIdValue}>
-                  {user?.id ?? '账号资料暂未读取，请刷新重试'}
+                  {user?.id ?? '还没拿到账号资料，点「刷新」再试一下。'}
                 </Text>
               </View>
               <AppButton disabled={!user || isLoading} onPress={() => router.push(routes.meProfile)}>
@@ -127,7 +131,7 @@ export default function MeScreen() {
             </>
           ) : (
             <>
-              <Text style={styles.loginHint}>登录前可查看同步内容、历史范围与保留期。好友共享需单独授权。</Text>
+              <Text style={styles.loginHint}>登录前可以先看看哪些记录会同步、能留多久。要给好友看，由你另外决定。</Text>
               <AppButton disabled={isLoading} onPress={() => setPendingLoginUserId('apple')}>
                 登录并查看同步说明
               </AppButton>

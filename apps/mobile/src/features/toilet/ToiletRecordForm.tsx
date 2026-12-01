@@ -44,19 +44,19 @@ const feelingOptions: Array<{
   title: string;
 }> = [
   {
-    description: '顺利收工，没什么波澜',
+    description: '挺顺利，没怎么费劲',
     feeling: 'smooth',
     icon: Smile,
     title: '顺畅',
   },
   {
-    description: '能收工，但不算轻松',
+    description: '能排出来，但没那么顺',
     feeling: 'normal',
     icon: CircleDot,
     title: '一般',
   },
   {
-    description: '费劲或用时久，值得记一下',
+    description: '比较费劲，或是花了挺久',
     feeling: 'difficult',
     icon: Frown,
     title: '困难',
@@ -369,7 +369,6 @@ export function ToiletRecordForm({
         footer={<AppButton onPress={() => setIsDetailSheetVisible(false)}>完成补充</AppButton>}
         maxHeight="88%"
         onClose={() => setIsDetailSheetVisible(false)}
-        subtitle="只记录你想记住的细节。"
         title="补充记录"
         visible={isDetailSheetVisible}
       >
@@ -395,7 +394,7 @@ export function ToiletRecordForm({
         <View style={styles.signalHeader}>
           <View style={styles.signalHeaderCopy}>
             <Text style={styles.sheetSectionTitle}>需要留意的小信号（可选）</Text>
-            <Text style={styles.signalCaption}>仅帮你记住当下，不作健康判断。</Text>
+            <Text style={styles.signalCaption}>可以记下你留意到的情况。单凭这些记录，判断不了身体有没有问题。</Text>
           </View>
           {customSignals.length > 0 ? (
             <Pressable

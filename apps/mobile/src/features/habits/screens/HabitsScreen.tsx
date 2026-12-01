@@ -75,7 +75,7 @@ export default function HabitsScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.home} title="小账本" />
 
-      <PageHeader subtitle="快速记今天的基础习惯，不写精确数字，也不写小作文。" title="今日小账本" />
+      <PageHeader subtitle="想记哪项就记哪项，选个最接近的就好。" title="今日小账本" />
 
       <AppCard muted style={styles.summaryCard}>
         <View style={styles.summaryIcon}>
@@ -90,11 +90,11 @@ export default function HabitsScreen() {
       <View style={styles.statsRow}>
         <AppCard style={styles.statCard}>
           <Text style={styles.statValue}>{streak}</Text>
-          <Text style={styles.statLabel}>连续完整</Text>
+          <Text style={styles.statLabel}>连续记满（天）</Text>
         </AppCard>
         <AppCard style={styles.statCard}>
           <Text style={styles.statValue}>{recentStats.fullCompletionDays}</Text>
-          <Text style={styles.statLabel}>近 7 天满卡</Text>
+          <Text style={styles.statLabel}>近 7 天记满（天）</Text>
         </AppCard>
         <AppCard style={styles.statCard}>
           <Text style={styles.statValue}>{recentStats.totalCompletedItems}</Text>
@@ -163,7 +163,7 @@ export default function HabitsScreen() {
                   </View>
                   <View style={styles.emptyCopy}>
                     <Text style={styles.emptyTitle}>先记为{standard.levels.medium.label}</Text>
-                    <Text style={styles.emptyText}>再按实际情况调整记录分档。</Text>
+                    <Text style={styles.emptyText}>先记一笔，觉得不合适还能改。</Text>
                   </View>
                 </PressableScale>
               )}

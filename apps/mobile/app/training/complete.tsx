@@ -56,7 +56,7 @@ export default function TrainingCompleteScreen() {
       <AppTopBar fallbackHref={routes.home} title="菊花抬记录" variant="close" />
       <PageHeader
         title={session ? '记录已保存' : error ? '暂时无法显示记录' : '读取记录中'}
-        subtitle="记录不代表动作质量或训练量适合个人，不必为凑次数加练。"
+        subtitle="光看记录，判断不了动作做得对不对、练习量合不合适。次数没凑够，也不用加练。"
       />
       {session && (
         <AppCard muted style={styles.resultCard}>

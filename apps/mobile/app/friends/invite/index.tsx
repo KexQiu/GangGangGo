@@ -44,7 +44,10 @@ export default function FriendInviteScreen() {
   return (
     <Screen>
       <AppTopBar fallbackHref={routes.friends} title="添加好友" />
-      <PageHeader subtitle="对方确认后成为双向好友，默认不共享任何健康数据。" title="邀请一个好友" />
+      <PageHeader
+        subtitle="对方接受后，你们就加上好友了。刚加上时，双方都看不到对方的健康记录。"
+        title="邀请一个好友"
+      />
       <PageStack>
         <AppCard style={styles.card}>
           <View style={styles.iconCircle}>

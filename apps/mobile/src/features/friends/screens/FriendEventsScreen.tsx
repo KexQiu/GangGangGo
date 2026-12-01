@@ -5,6 +5,7 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import type { FriendEvent, FriendNudgeAckStatus, FriendNudgeType } from '@xiaotidu/contracts';
 
+import { ApiClientError } from '../../../api/transport';
 import { AppButton } from '../../../components/AppButton';
 import { AppCard } from '../../../components/AppCard';
 import { AppTopBar } from '../../../components/AppTopBar';
@@ -28,7 +29,7 @@ const nudgeCopies: Record<FriendNudgeType, string> = {
   gentle: '轻轻戳一下',
   habit_left: '补一笔小账',
   move: '走两步',
-  not_blank: '留个小进展',
+  not_blank: '记一笔就好',
   posture: '肩颈放松',
 };
 const ackStatuses: FriendNudgeAckStatus[] = ['received', 'later', 'done'];
@@ -46,6 +47,7 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
   const { isAppActive, isFocused } = useForegroundFocus();
   const shouldPoll = Boolean(currentUser && friendUserId && isAppActive && isFocused);
   const friendQuery = useFriendQuery(friendUserId);
+  const friendNotFound = friendQuery.error instanceof ApiClientError && friendQuery.error.status === 404;
   const eventsQuery = useFriendEventsQuery(friendUserId, {
     refetchInterval: shouldPoll ? pollIntervalMs : false,
   });
@@ -99,12 +101,12 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
           </AppCard>
         ) : null}
 
-        {currentUser && friendQuery.isPending ? <Text style={styles.loadingText}>正在同步好友互动...</Text> : null}
+        {currentUser && friendQuery.isPending ? <Text style={styles.loadingText}>正在加载好友信息…</Text> : null}
 
         {currentUser && friendQuery.error ? (
           <AppCard style={styles.emptyCard}>
             <MessageCircle color={colors.privacy} size={28} strokeWidth={2.4} />
-            <Text style={styles.emptyTitle}>没有找到这个好友</Text>
+            <Text style={styles.emptyTitle}>{friendNotFound ? '找不到这位好友了' : '这会儿没能加载好友信息'}</Text>
             <Text style={styles.emptyText}>{friendQuery.error.message}</Text>
             <AppButton onPress={() => router.replace(routes.friends)}>回到好友列表</AppButton>
           </AppCard>
@@ -128,7 +130,7 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
                 <View style={styles.emptyTimeline}>
                   <BellRing color={colors.privacy} size={28} strokeWidth={2.4} />
                   <Text style={styles.emptyTitle}>还没有互动</Text>
-                  <Text style={styles.emptyText}>选一个固定暗号，轻轻开个头。</Text>
+                  <Text style={styles.emptyText}>想打个招呼？可以先发个小暗号。</Text>
                 </View>
               }
               ListHeaderComponent={
@@ -149,8 +151,8 @@ export default function FriendEventsScreen({ friendUserId }: { friendUserId?: st
             />
 
             <View style={styles.composer}>
-              <Text style={styles.composerTitle}>发个固定暗号</Text>
-              {!canSend ? <Text style={styles.composerHint}>TA 当前关闭了好友提醒或每日上限为 0。</Text> : null}
+              <Text style={styles.composerTitle}>发个小暗号</Text>
+              {!canSend ? <Text style={styles.composerHint}>这位好友目前不收小暗号。</Text> : null}
               <View style={styles.nudgeGrid}>
                 {nudgeTypes.map((type) => (
                   <AppButton

@@ -312,7 +312,7 @@ export function createMockFriendService(
       const counterKey = `${currentUser.id}:${friendUserId}:${dateKeyInTimezone(friend.timezone, now)}`;
       const count = (nudgeCounters.get(counterKey) ?? 0) + 1;
       if (count > recipientSettings.nudgeDailyLimit) {
-        throw new ApiError(429, 'rate_limited', '今天已经轻轻戳够了，明天再来。');
+        throw new ApiError(429, 'rate_limited', '今天的小暗号发够了，明天再发吧。');
       }
       nudgeCounters.set(counterKey, count);
       const created: FriendEvent = {
@@ -332,7 +332,7 @@ export function createMockFriendService(
       await notifySafely(pushNotificationService, {
         body: created.message,
         data: { eventId: created.id, friendUserId: currentUser.id, kind: 'friend-nudge', type: input.type },
-        title: '好友轻轻戳了你一下',
+        title: '好友给你发了个小暗号',
         userId: friendUserId,
       });
       return created;

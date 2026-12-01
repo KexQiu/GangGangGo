@@ -143,8 +143,8 @@ export default function ToiletCompleteScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.toilet} title="这趟记一下" variant="close" />
       <PageHeader
-        subtitle="结束时间已固定。草稿仅保存在本机，可从“蹲会儿”继续填写，最多保留 90 天。"
-        title="把这趟留个底"
+        subtitle="结束时间已经记好了。草稿只留在这台手机上，最多留 90 天。想继续填，从「蹲会儿」回来就行。"
+        title="这趟记一笔"
       />
       {loading ? <Text style={{ color: colors.textMuted }}>正在读取草稿…</Text> : null}
       {!loading && loadError ? (

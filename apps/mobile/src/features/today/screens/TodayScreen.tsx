@@ -25,7 +25,7 @@ export default function HomeScreen() {
 
   return (
     <Screen>
-      <PageHeader subtitle="把今天的身体小事，一件一件做完。" title="今天轻轻安排一下" />
+      <PageHeader title="今天轻轻安排一下" />
 
       <ToiletPriorityCard onPress={() => router.push(routes.toilet)} />
 

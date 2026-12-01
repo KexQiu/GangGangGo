@@ -18,25 +18,25 @@ export function StatusRow({ label, value }: { label: string; value: string }) {
 
 export function formatWatchStatus(status: WatchConnectivityStatus): string {
   if (!status.isPaired) {
-    return '还没有检测到已配对的 Apple Watch。';
+    return '还没找到配对的 Apple Watch。请先在 iPhone 上配对。';
   }
 
   if (!status.isWatchAppInstalled) {
-    return 'Apple Watch App 还没有安装。';
+    return '手表上还没装小提督，先到 Apple Watch 上装一下吧。';
   }
 
-  return status.isReachable ? 'Apple Watch 当前可达。' : 'Apple Watch 暂时不可达，后续会走待同步队列。';
+  return status.isReachable ? '手表连上了。' : '这会儿连不上手表。要发的内容会先等着，连上后再同步。';
 }
 
 export function formatUnsupportedWatchMessage(isDevelopment: boolean): string {
   return isDevelopment
     ? '当前运行环境没有可用的 WatchConnectivity 原生模块，请使用 iOS development build 和 Xcode Watch target 联调。'
-    : '当前设备暂时无法连接 Apple Watch，请确认已配对并安装手表 App。';
+    : '这台设备暂时连不上手表。可以先看看手表有没有配对，小提督装好了没有。';
 }
 
 export function formatSyncResultMessage(result: WatchSyncResult, isDevelopment: boolean): string {
   if (result.sent) {
-    return '今日状态已发送给手表。';
+    return '今天的状态已经发给手表了。';
   }
 
   switch (result.reason) {
@@ -49,7 +49,7 @@ export function formatSyncResultMessage(result: WatchSyncResult, isDevelopment: 
         ? 'WatchConnectivity 原生通道未接入，请重新安装当前 iOS 构建。'
         : '当前设备暂时无法连接 Apple Watch。';
     case 'watch_not_paired':
-      return '还没有检测到已配对的 Apple Watch。';
+      return '还没找到配对的 Apple Watch。请先在 iPhone 上配对。';
     case 'watch_session_unavailable':
       return isDevelopment ? '当前设备暂时不支持 WatchConnectivity。' : '当前设备暂时无法连接 Apple Watch。';
     default:
@@ -57,7 +57,7 @@ export function formatSyncResultMessage(result: WatchSyncResult, isDevelopment: 
         return `同步到手表失败：${result.reason}`;
       }
 
-      return '同步到手表失败，请稍后再试。';
+      return '这次没同步到手表，等一会儿再试吧。';
   }
 }
 

@@ -66,13 +66,13 @@ export function LoginSyncSheet({
       }
     >
       <Text style={styles.body}>
-        登录会将本机尚未归属账号的记录归入所选账号，并与该账号已有记录合并。请先确认要使用的账号；暂不登录也能继续在本机记录。
+        可以先用着，想同步时再登录。登录后，这台手机上还没关联账号的记录，会和你选的账号里已有的记录合在一起。记得确认一下登录的是哪个账号。
       </Text>
       <View style={styles.section}>
         <Text style={styles.title}>上传哪些内容</Text>
-        <Text style={styles.body}>以下记录与设置会上传至服务端，用于多设备同步；记录用于生成每日汇总。</Text>
+        <Text style={styles.body}>下面这些记录和设置会上传到你的小提督账号。换台设备也能查看，记录还会按天汇总。</Text>
         <Text style={styles.body}>
-          待补充草稿仅保存在本机；登录后归入所选账号，点“记好了”保存为正式记录后才会同步。
+          没填完的草稿会留在这台手机上。登录后草稿会归到你选的账号，等你点「记好了」保存，才会同步到云端。
         </Text>
         {recordKinds.map(({ title, fields }) => (
           <Text key={title} style={styles.body}>
@@ -81,26 +81,29 @@ export function LoginSyncSheet({
         ))}
       </View>
       <View style={styles.section}>
-        <Text style={styles.title}>历史范围与保留期</Text>
+        <Text style={styles.title}>哪些记录会同步？能留多久？</Text>
         <Text style={styles.body}>
-          登录会上传已有的待同步记录，并补传近90天未同步的历史记录；之后的新增、修改和删除也会同步。云端按记录日期保留90天，超期记录不进入云端历史，由定时任务清理。
+          登录时会上传待同步的记录，补上近 90
+          天没同步的记录。以后新记、修改或删除，也会同步到云端。云端记录从记录日期起保留 90 天，到期后会自动清理。
         </Text>
         <Text style={styles.body}>
-          本机同样按90天保留健康记录，启动时会清理当前资料中的超期记录。如需长期留存，请在到期前导出账号数据。
+          这台手机也保留近 90
+          天的健康记录。打开小提督时，会清理当前账号或本机资料里过期的记录。想留久一点，可以在到期前导出账号数据。
         </Text>
-        <Text style={styles.body}>训练设置与仍在使用的常用小信号不随90天窗口过期，删除常用项时会同步删除。</Text>
+        <Text style={styles.body}>
+          训练设置和还在用的常用小信号会继续保留。你删掉一个常用项，其他设备上也会跟着删。
+        </Text>
       </View>
       <View style={styles.section}>
         <Text style={styles.title}>好友能看到什么</Text>
         <Text style={styles.body}>
-          同步到自己的账号不等于分享给好友。新好友的数据权限默认关闭；只有你为某位好友选择共享类别、级别和历史范围后，TA
-          才能查看相应的每日汇总。已有好友继续沿用你之前的授权。
+          新好友一开始看不到你的记录。你可以为每位好友单独选哪些内容给看、能看到多详细、能往回看几天。对方只能看到你选的每日汇总，老好友继续按你之前的设置查看。
         </Text>
       </View>
       <View style={styles.section}>
         <Text style={styles.title}>退出与删除</Text>
         <Text style={styles.body}>
-          退出登录不会删除已同步的云端记录。你可以在“我的”导出数据或删除云端账号；删除云端账号不会自动删除本机记录。
+          只是退出登录，已经同步的记录还会留在云端。想导出数据或删除云端账号，可以去「我的」。删掉云端账号时，这台手机上的记录不会一起删掉。
         </Text>
       </View>
     </AppSheet>

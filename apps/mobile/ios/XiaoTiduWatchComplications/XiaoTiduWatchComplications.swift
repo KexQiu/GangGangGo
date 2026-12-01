@@ -202,7 +202,7 @@ private struct XiaoTiduComplicationPresentation {
       accent = state.toilet.isPaused ? .yellow : .orange
       circularText = elapsedMinutes > 0 ? "\(elapsedMinutes)m" : "计时"
       detail = "\(minuteText) · \(stateText)"
-      footnote = "点按继续处理"
+      footnote = "点开看计时"
       icon = state.toilet.isPaused ? .system("pause.fill") : .squat
       inlineText = "小提督 蹲会儿 \(stateText)"
       progress = min(Double(state.currentToiletElapsedSeconds(now: entry.date)) / Double(20 * 60), 1)
@@ -234,7 +234,7 @@ private struct XiaoTiduTodayComplication: Widget {
       XiaoTiduComplicationView(entry: entry)
     }
     .configurationDisplayName("小提督今日")
-    .description("快速回到小提督手表联动。")
+    .description("在表盘上看今天的小账本，点一下打开小提督。")
     .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
   }
 }

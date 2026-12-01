@@ -156,7 +156,7 @@ export default function ToiletRecordScreen() {
 
       {session && !isLoading && !authLoading ? (
         <>
-          <PageHeader subtitle={`${formatSessionDate(session.endedAt)} · 开始时间不支持修改`} title="把这趟记清楚" />
+          <PageHeader subtitle={`${formatSessionDate(session.endedAt)} · 开始时间不能改`} title="改一下这条记录" />
           <ToiletRecordForm
             key={`${loaded?.generation}:${session.id}`}
             disabled={busy}

@@ -23,9 +23,9 @@ import { routes } from '../../../src/navigation/routes';
 import { useAppTheme } from '../../../src/theme/themeProvider';
 
 const dataLevels: Array<{ label: string; value: FriendDataLevel }> = [
-  { label: '不可见', value: 'none' },
-  { label: '低敏', value: 'summary' },
-  { label: '完整', value: 'detailed' },
+  { label: '不分享', value: 'none' },
+  { label: '看个大概', value: 'summary' },
+  { label: '看每日详情', value: 'detailed' },
 ];
 const historyDays: FriendHistoryDays[] = [1, 7, 30];
 const nudgeLimits: FriendSettings['nudgeDailyLimit'][] = [0, 3, 5, 8];
@@ -128,14 +128,14 @@ export default function FriendDetailScreen() {
             {today ? (
               <TodayStatus day={today} />
             ) : (
-              <Text style={styles.description}>TA 尚未授权数据，或数据还没有同步。</Text>
+              <Text style={styles.description}>这位好友可能还没开启分享，也可能还没同步。</Text>
             )}
           </AppCard>
         </PageSection>
 
         {sharedDays?.length ? (
           <PageSection
-            subtitle={`可查看 TA 授权的近 ${dataQuery.data?.historyDays ?? sharedDays.length} 天数据。`}
+            subtitle={`可以看这位好友近 ${dataQuery.data?.historyDays ?? sharedDays.length} 天分享的记录。`}
             title="历史数据"
           >
             <FriendDataCalendar
@@ -143,7 +143,7 @@ export default function FriendDetailScreen() {
               onSelectDate={setSelectedHistoryDate}
               selectedDate={selectedHistoryDate ?? undefined}
             />
-            <Text style={styles.calendarHint}>点选日期，在数据日志中查看当天授权详情。</Text>
+            <Text style={styles.calendarHint}>点一下日期，就能看看当天分享了什么。</Text>
           </PageSection>
         ) : null}
 
@@ -256,17 +256,15 @@ function DataPrivacySheet({
   return (
     <AppSheet
       accessibilityLabel="关闭数据共享权限"
-      eyebrow="只影响这一位好友"
       onClose={onClose}
-      subtitle="个人云端同步与好友共享分别管理。"
+      subtitle="你想让这位好友看到多少？"
       title="数据共享权限"
       visible={visible}
     >
       <View style={styles.sheetNote}>
         <SlidersHorizontal color={colors.privacy} size={18} strokeWidth={2.4} />
         <Text style={styles.sheetNoteText}>
-          不可见：不向 TA
-          提供该类健康数据。低敏与完整均按天展示；修改权限立即保存，仅影响这一位好友，不会停止自己的云端同步。
+          选「不分享」，这位好友就看不到这一类记录。概况和详情都按天显示。改动会马上保存，只影响这位好友，你自己的云端同步照常进行。
         </Text>
       </View>
 
@@ -276,12 +274,13 @@ function DataPrivacySheet({
             <Text style={styles.permissionTitle}>{item.title}</Text>
             <Text style={styles.permissionCurrent}>{dataLevelLabel(settings[item.field])}</Text>
           </View>
-          <Text style={styles.permissionDescription}>低敏：{describeDisclosureFields(item.fields.summary)}。</Text>
-          <Text style={styles.permissionDescription}>完整：{describeDisclosureFields(item.fields.detailed)}。</Text>
+          <Text style={styles.permissionDescription}>看个大概：{describeDisclosureFields(item.fields.summary)}。</Text>
+          <Text style={styles.permissionDescription}>
+            看每日详情：{describeDisclosureFields(item.fields.detailed)}。
+          </Text>
           {item.field === 'toiletLevel' ? (
             <Text style={styles.permissionDescription}>
-              “需留意”包括便血、不适、颜色为其他或不确定或有小信号的记录。完整模式会披露你填写的小信号原文，请确认这些文字适合让
-              TA 看到。
+              有便血、不适、小信号，或颜色选了「其他或不确定」的记录，都会算作「需留意」。选「看每日详情」时，对方会看到你写的小信号原文。分享前，先确认下这些内容愿不愿意给对方看。
             </Text>
           ) : null}
           <View style={styles.choiceRow}>
@@ -300,10 +299,10 @@ function DataPrivacySheet({
 
       <View style={styles.historyControl}>
         <View>
-          <Text style={styles.permissionTitle}>历史可见范围</Text>
+          <Text style={styles.permissionTitle}>能往回看几天？</Text>
           <Text style={styles.permissionDescription}>
-            TA 只能查看该范围内你授权的每日汇总。关闭后，TA
-            无法再从服务端读取该类数据，但已看过或自行保存的内容无法收回。
+            对方只能看这几天里你愿意分享的每日汇总。关掉某一类分享后，对方就不能再从 App
+            里查看这类记录了。已经看过或自己保存的内容收不回来。
           </Text>
         </View>
         <View style={styles.choiceRow}>
@@ -341,27 +340,27 @@ function NotificationSettingsSheet({
     <AppSheet
       accessibilityLabel="关闭提醒和通知"
       onClose={onClose}
-      subtitle="通知能否送达，需要双方分别同意。"
+      subtitle="收工通知要两边都同意，一边愿意发，另一边愿意收。"
       title="提醒和通知"
       visible={visible}
     >
       <SettingSwitch
-        description="我结束蹲会儿并同步后，通知 TA。"
+        description="我这边收工、记录同步后，再给对方发通知。"
         disabled={isPending}
         onValueChange={(notifyFriendOnToiletEnd) => onUpdate({ notifyFriendOnToiletEnd })}
-        title="我收工时通知 TA"
+        title="我收工时通知对方"
         value={settings.notifyFriendOnToiletEnd}
       />
       <SettingSwitch
-        description="允许 TA 在收工后向我发送通知。"
+        description="以后对方收工了，也可以给我发通知。"
         disabled={isPending}
         onValueChange={(allowToiletEndNotificationsFromFriend) => onUpdate({ allowToiletEndNotificationsFromFriend })}
-        title="允许接收 TA 的通知"
+        title="接收对方的收工通知"
         value={settings.allowToiletEndNotificationsFromFriend}
       />
       <View style={styles.optionControl}>
-        <Text style={styles.permissionTitle}>允许 TA 提醒我</Text>
-        <Text style={styles.permissionDescription}>关闭后，TA 不能向你发送固定暗号。</Text>
+        <Text style={styles.permissionTitle}>允许对方提醒我</Text>
+        <Text style={styles.permissionDescription}>关掉后，对方就不能给你发小暗号了。</Text>
         <SettingSwitch
           compact
           disabled={isPending}
@@ -524,35 +523,35 @@ function TodayMetric({
 }
 
 function todayTrainingValue(day: FriendSharedDay) {
-  if (day.training.level === 'none') return '未授权';
+  if (day.training.level === 'none') return '未分享';
   if (day.training.level === 'summary') return day.training.trainingRecorded ? '已记录' : '未记录';
   return `${day.training.sessionCount} 条记录`;
 }
 
 function todayTrainingDetail(day: FriendSharedDay) {
-  if (day.training.level === 'none') return '等待 TA 授权';
-  if (day.training.level === 'summary') return '包含提前结束并保存的训练，不代表医学达标';
+  if (day.training.level === 'none') return '这位好友还没分享这一项';
+  if (day.training.level === 'summary') return '提前结束后保存的也算。光看记录，判断不了练得够不够。';
   return `${day.training.completedRepetitions} 下`;
 }
 
 function todayHabitValue(day: FriendSharedDay) {
-  if (day.habit.level === 'none') return '未授权';
+  if (day.habit.level === 'none') return '未分享';
   return `${day.habit.completionCount}/4`;
 }
 
 function todayHabitDetail(day: FriendSharedDay) {
-  if (day.habit.level === 'none') return '等待 TA 授权';
+  if (day.habit.level === 'none') return '这位好友还没分享这一项';
   return `连续 ${day.habit.streakDays} 天`;
 }
 
 function todayToiletValue(day: FriendSharedDay) {
-  if (day.toilet.level === 'none') return '未授权';
+  if (day.toilet.level === 'none') return '未分享';
   if (day.toilet.level === 'summary') return day.toilet.toiletRecorded ? '已记录' : '未记录';
   return `${day.toilet.sessionCount} 次`;
 }
 
 function todayToiletDetail(day: FriendSharedDay) {
-  if (day.toilet.level === 'none') return '等待 TA 授权';
+  if (day.toilet.level === 'none') return '这位好友还没分享这一项';
   if (day.toilet.level === 'summary') return '只显示是否记录';
   return `总计 ${formatMinutes(day.toilet.totalDurationSeconds)}`;
 }
@@ -571,7 +570,7 @@ function notificationSummary(settings: FriendSettings) {
 }
 
 function dataLevelLabel(level: FriendDataLevel) {
-  return dataLevels.find((item) => item.value === level)?.label ?? '不可见';
+  return dataLevels.find((item) => item.value === level)?.label ?? '不分享';
 }
 
 function historyDaysLabel(days: FriendHistoryDays) {

@@ -28,12 +28,13 @@ export async function handleWatchEvent(event: WatchEvent): Promise<WatchEventAck
   const owner = authSessionContext.current();
   if (!owner) {
     const auth = useAuthStore.getState();
-    return ack(!auth.hasHydrated || auth.isLoading ? 'retryable' : 'rejected', '先在 iPhone 上登录原账号。');
+    return ack(!auth.hasHydrated || auth.isLoading ? 'retryable' : 'rejected', '先在 iPhone 上登录原来的账号。');
   }
   if (event.owner.userId !== owner.userId || event.owner.profileId !== owner.profileId)
-    return ack('rejected', '账号已变更，这条旧操作未写入当前账号。');
+    return ack('rejected', 'iPhone 换了账号，这条没有存进现在的账号。');
   const age = Date.now() - Date.parse(event.createdAt);
-  if (age > 24 * 60 * 60 * 1000 || age < -5 * 60 * 1000) return ack('rejected', '手表操作已过期或设备时间不正确。');
+  if (age > 24 * 60 * 60 * 1000 || age < -5 * 60 * 1000)
+    return ack('rejected', '这条操作过期了，或者手表和手机的时间没对上。');
   const options: LocalMutationOptions = {
     generation: owner.generation,
     profileId: owner.profileId,
@@ -48,11 +49,11 @@ export async function handleWatchEvent(event: WatchEvent): Promise<WatchEventAck
       return ack('duplicate');
     }
     if (getCachedCurrentUser()?.id !== owner.userId || !getCachedEntitlements())
-      return ack('retryable', '手机正在恢复账号状态，稍后重试。');
+      return ack('retryable', 'iPhone 还在加载账号。这条先留着，等一下再试。');
     if (!getCachedFeatureAccess('watchActions'))
       return ack(
         event.type === 'training_finished' ? 'retryable' : 'rejected',
-        '当前账号暂不能使用 Apple Watch 操作，请恢复权限后重试。',
+        '这个账号暂时不能在手表上操作。可以先在 iPhone 上同步一下账号状态。',
       );
     const result =
       event.type === 'training_finished'

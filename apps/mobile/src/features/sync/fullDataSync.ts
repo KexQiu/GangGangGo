@@ -30,13 +30,13 @@ let inFlight: { generation: number; promise: Promise<SyncTaskResult> } | null = 
 
 export function syncCompleteHealthData(): Promise<SyncTaskResult> {
   const owner = authSessionContext.current();
-  if (!owner) return Promise.resolve({ outcome: 'skipped', reason: '登录后才能同步完整记录。' });
+  if (!owner) return Promise.resolve({ outcome: 'skipped', reason: '先登录，才能把完整记录同步到云端。' });
   if (inFlight?.generation === owner.generation) return inFlight.promise;
   const pending = {
     generation: owner.generation,
     promise: performCompleteHealthDataSync(owner).catch((error: unknown) => {
       if (error instanceof SessionChangedError)
-        return { outcome: 'skipped' as const, reason: '账号已变更，本轮同步已停止。' };
+        return { outcome: 'skipped' as const, reason: '换账号了，这次同步已经停下。' };
       trackGrowthEvent('sync_failed', { domain: 'full_data' });
       throw error;
     }),
@@ -65,7 +65,7 @@ async function performCompleteHealthDataSync(owner: SessionSnapshot) {
       authSessionContext.assertCurrent(owner);
       const requestedIds = new Set(mutations.map((mutation) => mutation.mutationId));
       const acceptedIds = response.acceptedMutationIds.filter((id) => requestedIds.has(id));
-      if (acceptedIds.length === 0) throw new Error('云端暂未确认完整记录，请稍后重试。');
+      if (acceptedIds.length === 0) throw new Error('云端还没确认收到这批记录，等一下再试。');
       const acceptedIdSet = new Set(acceptedIds);
       const acceptedEntities = new Set(
         mutations.filter((mutation) => acceptedIdSet.has(mutation.mutationId)).map(entityKey),
@@ -117,7 +117,7 @@ async function performCompleteHealthDataSync(owner: SessionSnapshot) {
   authSessionContext.assertCurrent(owner);
   return completed
     ? { outcome: 'success' as const }
-    : { outcome: 'skipped' as const, reason: '有新增更改等待下一轮同步。' };
+    : { outcome: 'skipped' as const, reason: '刚才又有新改动，等下次同步。' };
 }
 
 function entityKey(entity: Pick<DataSyncChange, 'entityType' | 'entityId'>) {

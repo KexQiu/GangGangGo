@@ -24,7 +24,7 @@ export function ReminderSetupPrompt({ onPress }: ReminderSetupPromptProps) {
       </View>
       <View style={styles.rowCopy}>
         <Text style={styles.reminderPromptTitle}>小暗号还没安排</Text>
-        <Text style={styles.reminderPromptText}>为训练和久坐安排提醒，可选择含蓄通知文案。</Text>
+        <Text style={styles.reminderPromptText}>想提醒自己练一组，或者起来走走？可以设个小暗号。</Text>
       </View>
       <View style={styles.reminderPromptCta}>
         <Text style={styles.reminderPromptCtaText}>去安排</Text>
@@ -46,7 +46,7 @@ export function ToiletPriorityCard({ onPress }: ToiletPriorityCardProps) {
       <View style={styles.heroTop}>
         <View style={styles.heroCopy}>
           <Text style={styles.heroTitle}>蹲会儿</Text>
-          <Text style={styles.mutedText}>正事办完就撤，别把蹲会儿开成小长会。</Text>
+          <Text style={styles.mutedText}>正事办完就撤。</Text>
         </View>
         <View style={styles.toiletRing}>
           <View style={styles.toiletRingInner}>
@@ -93,7 +93,7 @@ export function TrainingQuickStartCard({ completedCount, recordCount, onPress, t
           菊花抬 <Text style={styles.trainingProgress}>{progressLabel}</Text>
         </Text>
         <Text style={styles.trainingDescription}>
-          {isComplete ? '今日记录目标已完成，不必为凑次数加练。' : '先确认是否适合练习，记录目标不代表医学建议量。'}
+          {isComplete ? '今天已经记到目标组数了，不用再凑次数。' : '先看看自己适不适合练。记录目标只用来记数。'}
         </Text>
       </View>
       <ChevronRight color={colors.textSubtle} size={19} strokeWidth={2.4} />

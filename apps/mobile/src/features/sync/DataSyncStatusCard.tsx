@@ -78,19 +78,19 @@ export function DataSyncStatusCard() {
         {getDataSyncMessage(task, overview, reading, readError)}
       </Text>
       <Text style={{ color: colors.textMuted }}>
-        最近完整同步：
-        {overview?.lastCompletedAt ? new Date(overview.lastCompletedAt).toLocaleString() : '暂无已确认时间'}
+        上次同步完成：
+        {overview?.lastCompletedAt ? new Date(overview.lastCompletedAt).toLocaleString() : '还没有'}
       </Text>
       {overview ? (
         <Text style={{ color: colors.textMuted }}>
-          待上传：{overview.pendingCount} 项更改{reading || readError ? '（上次读取）' : ''}
+          还没上传：{overview.pendingCount} 项改动{reading || readError ? '（按上次查到的数量）' : ''}
         </Text>
       ) : null}
       {readError ? (
         <>
           <Text style={{ color: colors.danger }}>{readError}</Text>
           <AppButton variant="secondary" onPress={refresh}>
-            重新读取同步状态
+            再查一次进度
           </AppButton>
         </>
       ) : null}
@@ -99,9 +99,9 @@ export function DataSyncStatusCard() {
         variant="secondary"
         onPress={() => syncCoordinator.retryTask('data')}
       >
-        {task.phase === 'running' ? '同步中…' : task.phase === 'error' ? '重试记录同步' : '立即同步记录'}
+        {task.phase === 'running' ? '同步中…' : task.phase === 'error' ? '再同步一次' : '现在同步'}
       </AppButton>
-      <Text style={{ color: colors.textMuted }}>待补充草稿只保存在本机，正式保存后才会同步。</Text>
+      <Text style={{ color: colors.textMuted }}>草稿先留在这台手机上，等你点「记好了」保存后才会同步。</Text>
     </AppCard>
   );
 }

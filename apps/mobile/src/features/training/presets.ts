@@ -4,7 +4,7 @@ export const trainingPresets: TrainingPreset[] = [
   {
     id: 'beginner',
     name: '3 秒节奏',
-    description: '收缩与放松各 3 秒。不必凑满次数，以能轻松完成为准。',
+    description: '收缩 3 秒，再放松 3 秒。做得轻松就好，不用凑满次数。',
     contractSeconds: 3,
     relaxSeconds: 3,
     repetitions: 10,
@@ -12,7 +12,7 @@ export const trainingPresets: TrainingPreset[] = [
   {
     id: 'standard',
     name: '5 秒节奏',
-    description: '收缩与放松各 5 秒。仅在适合自己且能充分放松时选择。',
+    description: '收缩 5 秒，再放松 5 秒。觉得适合自己，也能充分放松，就选这个节奏。',
     contractSeconds: 5,
     relaxSeconds: 5,
     repetitions: 12,
@@ -20,7 +20,7 @@ export const trainingPresets: TrainingPreset[] = [
   {
     id: 'quick',
     name: '短收缩节奏',
-    description: '收缩与放松各 1 秒。这是另一种节奏，不等同于较长节奏的训练量。',
+    description: '收缩 1 秒，再放松 1 秒。这个节奏和较长的节奏，练习量不一样。',
     contractSeconds: 1,
     relaxSeconds: 1,
     repetitions: 16,

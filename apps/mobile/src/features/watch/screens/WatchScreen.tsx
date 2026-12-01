@@ -60,11 +60,9 @@ export default function WatchScreen() {
   const logs = useWatchDebugStore((state) => state.logs);
   const recordConnectivityStatus = useWatchDebugStore((state) => state.recordConnectivityStatus);
   const stateJson = isDevelopment ? JSON.stringify(lastBuiltState ?? todayState, null, 2) : '';
-  const heroTitle =
-    status === null ? '正在检查 Watch 通道' : status.isSupported ? 'Watch 通道已接入' : '手表通道暂不可用';
   const heroBody =
     status === null
-      ? '正在读取 iPhone 与 Apple Watch 的连接状态。'
+      ? '稍等，正在看看能不能连上手表。'
       : status.isSupported
         ? formatWatchStatus(status)
         : formatUnsupportedWatchMessage(isDevelopment);
@@ -122,33 +120,38 @@ export default function WatchScreen() {
   return (
     <Screen>
       <AppTopBar fallbackHref={routes.me} title="Apple Watch" />
-      <PageHeader subtitle="把今日低敏状态同步到手表，也可以直接在手腕上完成轻量操作。" title="Apple Watch 联动" />
+      <PageHeader title="Apple Watch 联动" />
 
       <PageStack gap="regular">
         <AppCard muted style={styles.heroCard}>
           <View style={styles.heroIcon}>
             <Watch color={colors.primaryPressed} size={30} strokeWidth={2.4} />
           </View>
-          <Text style={styles.heroTitle}>{heroTitle}</Text>
+          <Text style={styles.heroTitle}>手表连接</Text>
           <Text style={styles.heroBody}>{heroBody}</Text>
         </AppCard>
 
         {!user ? (
           <AppCard style={styles.noticeCard}>
             <Text style={styles.noticeTitle}>先登录小提督</Text>
-            <Text style={styles.noticeBody}>登录后就能同步今日状态，并在手表上完成训练、打卡和计时操作。</Text>
-            <AppButton onPress={() => router.push(routes.me)}>去我的页面登录</AppButton>
+            <Text style={styles.noticeBody}>
+              登录后，可以把今天的状态同步到手表，也能在手表上训练、打卡和操作计时。
+            </Text>
+            <AppButton onPress={() => router.push(routes.me)}>去登录</AppButton>
           </AppCard>
         ) : null}
 
         {user && entitlements && !canUseActions ? (
           <AppCard style={styles.noticeCard}>
             <Text style={styles.noticeTitle}>手表操作暂不可用</Text>
-            <Text style={styles.noticeBody}>请刷新账号状态后重试；今日低敏状态仍可正常同步。</Text>
+            <Text style={styles.noticeBody}>今天的状态还能同步。想恢复手表上的操作，可以先点下面的同步按钮再试。</Text>
           </AppCard>
         ) : null}
 
-        <PageSection subtitle="这些字段会同步给手表，不包含敏感健康细节。" title="今日低敏状态">
+        <PageSection
+          subtitle="健康记录只同步今天的概况，比如次数和进度。便血、不适这些细节不会发给手表。"
+          title="同步到手表的内容"
+        >
           <AppCard style={styles.statusCard}>
             <StatusRow
               label="菊花抬"
@@ -183,12 +186,12 @@ export default function WatchScreen() {
             <RefreshCw color={colors.info} size={22} strokeWidth={2.4} />
             <View style={styles.copy}>
               <Text style={styles.actionTitle}>同步到手表</Text>
-              <Text style={styles.actionBody}>会先刷新账号能力，再把低敏今日状态发送给手表。</Text>
+              <Text style={styles.actionBody}>先看账号现在能用哪些手表功能，再把今天的状态发过去。</Text>
             </View>
           </View>
           {message ? <Text style={styles.message}>{message}</Text> : null}
           <AppButton disabled={isSyncing} onPress={() => void syncNow()} variant="secondary">
-            {isSyncing ? '同步中...' : '同步今日状态'}
+            {isSyncing ? '同步中…' : '现在同步'}
           </AppButton>
         </AppCard>
 

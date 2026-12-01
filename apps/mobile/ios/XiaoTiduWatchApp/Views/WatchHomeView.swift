@@ -94,9 +94,9 @@ struct WatchHomeView: View {
                 .font(.caption)
             }
           } header: {
-            Text("待同步队列")
+            Text("还等着同步")
           } footer: {
-            Text("iPhone 回到前台后会自动补同步。")
+            Text("打开 iPhone 上的小提督，连上后会接着同步。")
           }
         }
       }
@@ -170,10 +170,10 @@ struct WatchHomeView: View {
 
   private var connectivityText: String {
     if session.isReachable {
-      return "iPhone 在线"
+      return "连上 iPhone 了"
     }
 
-    return session.pendingEventCount > 0 ? "待同步 \(session.pendingEventCount) 条" : "等待 iPhone"
+    return session.pendingEventCount > 0 ? "还有 \(session.pendingEventCount) 条等着同步" : "还没连上 iPhone"
   }
 
   private var toiletValue: String {

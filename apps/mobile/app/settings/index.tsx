@@ -20,19 +20,19 @@ const themeOptions: Array<{
   title: string;
 }> = [
   {
-    description: '系统换脸，App 也跟着换',
+    description: '手机切换浅色或深色时，小提督也跟着换',
     icon: Monitor,
     mode: 'system',
     title: '跟随系统',
   },
   {
-    description: '白天感更足，页面更清爽',
+    description: '一直使用浅色外观',
     icon: Sun,
     mode: 'light',
     title: '浅色模式',
   },
   {
-    description: '夜里更低调，不刺眼',
+    description: '一直使用深色外观',
     icon: Moon,
     mode: 'dark',
     title: '深色模式',
@@ -54,7 +54,7 @@ export default function SettingsScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.me} title="设置" />
 
-      <PageHeader subtitle="管理外观、提醒，查看安全与就医说明。" title="设置" />
+      <PageHeader title="设置" />
 
       <Text style={styles.groupTitle}>外观模式</Text>
       <View style={styles.optionGroup}>
@@ -76,7 +76,7 @@ export default function SettingsScreen() {
           <Bell color={theme.colors.privacy} size={20} strokeWidth={2.3} />
           <View style={styles.settingText}>
             <Text style={styles.settingTitle}>小暗号设置</Text>
-            <Text style={styles.settingDescription}>安排菊花抬、起身透气、勿扰时段和通知暗号。</Text>
+            <Text style={styles.settingDescription}>可以选什么时候提醒、什么时候不打扰。</Text>
           </View>
         </View>
         <AppButton onPress={() => router.push(routes.reminders)} style={styles.inlineButton} variant="secondary">
@@ -89,7 +89,7 @@ export default function SettingsScreen() {
           <ShieldCheck color={theme.colors.info} size={20} strokeWidth={2.3} />
           <View style={styles.settingText}>
             <Text style={styles.settingTitle}>安全说明</Text>
-            <Text style={styles.settingDescription}>查看练习适用范围、停练条件和需要及时就医的情况。</Text>
+            <Text style={styles.settingDescription}>哪些情况可以练，什么时候该停下或去看医生。</Text>
           </View>
         </View>
         <AppButton onPress={() => router.push(routes.safety)} style={styles.inlineButton} variant="secondary">
@@ -125,14 +125,14 @@ export default function SettingsScreen() {
           <Volume2 color={theme.colors.info} size={20} strokeWidth={2.3} />
           <View style={styles.settingText}>
             <Text style={styles.settingTitle}>声音与震动</Text>
-            <Text style={styles.settingDescription}>蹲会儿阶段可以轻轻提醒，系统通知默认不出声，不搞大场面。</Text>
+            <Text style={styles.settingDescription}>蹲会儿到点会提醒你。系统通知默认是静音的。</Text>
           </View>
         </View>
 
         <View style={styles.switchLine}>
           <View style={styles.settingText}>
             <Text style={styles.switchTitle}>蹲会儿离开提醒</Text>
-            <Text style={styles.settingDescription}>离开 App 后，到 5/10/15/20 分钟用消息轻轻敲门。</Text>
+            <Text style={styles.settingDescription}>离开 App 后，计时到 5、10、15、20 分钟会发通知。</Text>
           </View>
           <Switch
             accessibilityLabel="蹲会儿离开提醒"

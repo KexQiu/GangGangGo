@@ -42,7 +42,7 @@ final class WatchSessionManager: ObservableObject {
 
   func activate() {
     guard connectivityClient.isSupported else {
-      lastError = "这块表暂时不支持 WatchConnectivity。"
+      lastError = "这块手表暂时没法和 iPhone 同步。"
       return
     }
 
@@ -68,7 +68,7 @@ final class WatchSessionManager: ObservableObject {
 
   func sendTrainingFinished(owner: WatchEventOwner, record: WatchTrainingRecord) async -> String? {
     guard ensureActionAllowed(), owner == todayState.account.owner else {
-      lastError = "请恢复原账号的操作权限后保存，这条记录会留在原账号。"
+      lastError = "草稿还在手表上。切回原来的账号，恢复手表操作后再保存。"
       return nil
     }
     let event = WatchOutboundEvent.trainingFinished(owner: owner, session: record)
@@ -155,7 +155,7 @@ final class WatchSessionManager: ObservableObject {
 
   private func deliver(_ event: WatchOutboundEvent) {
     guard let message = event.messageDictionary else {
-      finishDelivery(event, disposition: .retry, message: "手表操作暂时无法编码。")
+      finishDelivery(event, disposition: .retry, message: "这条操作没发出去，先留在手表上，等会儿再试。")
       return
     }
     let attempt = UUID()
@@ -166,7 +166,7 @@ final class WatchSessionManager: ObservableObject {
         .failure(
           NSError(
             domain: "WatchDelivery", code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "同步超时，操作已保留，稍后重试。"])), event: event,
+            userInfo: [NSLocalizedDescriptionKey: "同步超时了。这条先留在手表上，等会儿会再试。"])), event: event,
         attempt: attempt)
     }
     connectivityClient.sendMessage(message) { [weak self] result in
@@ -205,16 +205,16 @@ final class WatchSessionManager: ObservableObject {
       if trainingDelivery?.eventId == event.id { trainingDelivery = (event.id, disposition) }
       switch disposition {
       case .accepted, .duplicate:
-        lastAckMessage = disposition == .accepted ? "iPhone 已保存。" : "这条记录已经保存过。"
+        lastAckMessage = disposition == .accepted ? "iPhone 上已经记好了。" : "iPhone 上已经有这条记录了。"
         lastError = nil
         deliveryBackoff.reset()
       case .rejected:
         lastAckMessage = nil
-        lastError = message ?? "这条操作未保存，已停止重试。"
+        lastError = message ?? "这条没存上，手表也不会继续重试了。"
         deliveryBackoff.reset()
       case .retry:
         lastAckMessage = nil
-        lastError = message ?? "尚未确认保存，操作已保留，稍后重试。"
+        lastError = message ?? "这条先存在手表上。连上 iPhone 后会接着同步。"
         scheduleDeliveryRetry()
       }
       isResolvingDelivery = false
@@ -281,7 +281,7 @@ final class WatchSessionManager: ObservableObject {
     }
 
     guard let decodedState else {
-      lastError = "手表收到的今日状态格式不对。"
+      lastError = "手表没能读懂这次同步的内容。可以在 iPhone 上再同步一次。"
       return false
     }
 
@@ -391,6 +391,7 @@ final class WatchSessionManager: ObservableObject {
 
   private func friendlyConnectivityMessage(for error: Error) -> String {
     let message = error.localizedDescription
+    if (error as NSError).domain == "WatchDelivery" { return message }
 
     if message.localizedCaseInsensitiveContains("not reachable") {
       return "打开 iPhone 上的小提督，再到「我的」里的 Apple Watch 页面点同步。"
@@ -400,7 +401,11 @@ final class WatchSessionManager: ObservableObject {
       return "还没有找到配对的 Apple Watch。"
     }
 
+    #if DEBUG
     return message
+    #else
+    return "这次没同步上。打开 iPhone 上的小提督，再试一下。"
+    #endif
   }
 
   private func ensureActionAllowed() -> Bool {

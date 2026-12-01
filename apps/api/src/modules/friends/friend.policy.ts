@@ -18,11 +18,11 @@ export const ackRevisionWindowMs = 30 * 60 * 1000;
 const defaultTimezone = 'Asia/Shanghai';
 
 export const nudgeMessages: Record<CreateFriendNudgeRequest['type'], string> = {
-  gentle: '轻轻戳一下，今天别空白。',
-  habit_left: '有空记一下今天的习惯，按实际情况填写就好。',
-  move: '起来走两步，给身体换个档。',
-  not_blank: '今天留一点小进展，哪怕很小也算数。',
-  posture: '肩颈松一下，别把自己拧住。',
+  gentle: '来打个招呼。今天过得怎么样？',
+  habit_left: '有空的话，翻翻今天的小账本。',
+  move: '要不要起来走两步？坐久了也该歇会儿。',
+  not_blank: '今天想记什么，先记一笔就好。',
+  posture: '肩膀放松一下，换个舒服的姿势吧。',
 };
 
 export const ackNotificationMessages: Record<FriendNudgeAckStatus, string> = {

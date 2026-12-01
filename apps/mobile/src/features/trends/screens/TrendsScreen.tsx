@@ -107,7 +107,7 @@ export default function TrendsScreen() {
 
   return (
     <Screen scrollEnabled={!trendGestureActive}>
-      <PageHeader subtitle="从今天的细节，到 90 天的身体节奏。" title="数据回看" />
+      <PageHeader title="数据回看" />
 
       {!summaryCurrent || summaryState.phase !== 'ready' ? (
         <AppCard>
@@ -120,7 +120,7 @@ export default function TrendsScreen() {
                 ? '正在更新记录…'
                 : '正在读取记录…'
               : summaryState.phase === 'error'
-                ? `记录读取失败：${summaryState.error}${summaries ? ' 当前保留上次读取的数据。' : ''}`
+                ? `这次没能读到记录。${summaries ? '这里先显示上次读到的记录。' : ''}${summaryState.error ? `（${summaryState.error}）` : ''}`
                 : '最近 90 天还没有记录。'}
           </Text>
           {summaryCurrent && summaryState.phase === 'error' ? (
@@ -128,7 +128,7 @@ export default function TrendsScreen() {
               variant="secondary"
               onPress={() => void summaryReader.load('overview', () => listDailyActivitySummaries(90))}
             >
-              重新读取
+              再试一次
             </AppButton>
           ) : null}
         </AppCard>
@@ -141,7 +141,7 @@ export default function TrendsScreen() {
           <View style={styles.sectionHeader}>
             <View style={styles.sectionCopy}>
               <Text style={styles.sectionTitle}>90 天日历</Text>
-              <Text style={styles.sectionCaption}>点选日期，查看当天训练、小账本和蹲会儿明细</Text>
+              <Text style={styles.sectionCaption}>想看看哪天记了什么？点一下日期。</Text>
             </View>
             <View style={styles.privacyPill}>
               <Text style={styles.privacyPillText}>保留 90 天</Text>

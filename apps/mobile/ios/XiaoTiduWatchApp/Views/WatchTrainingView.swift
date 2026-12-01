@@ -197,7 +197,7 @@ struct WatchTrainingView: View {
     persist()
     guard let eventId = await session.sendTrainingFinished(owner: current.owner, record: record)
     else {
-      error = "暂未保存到手机，已保留草稿，请恢复原账号权限后重试。"
+      error = "草稿还在手表上。用原来的账号恢复手表操作后，再保存一次。"
       return
     }
     WatchTrainingDraftStore.clear(current.owner)
@@ -210,12 +210,12 @@ struct WatchTrainingView: View {
   }
   private var deliveryText: String {
     guard let delivery = session.trainingDelivery, delivery.eventId == completedEventId else {
-      return "等待 iPhone 确认保存。"
+      return "还在等 iPhone 确认。"
     }
     switch delivery.disposition {
     case .accepted, .duplicate: return "iPhone 已确认保存。"
     case .rejected: return "iPhone 未接受记录，请查看首页原因。"
-    case .retry: return "已在手表排队，等待 iPhone 确认。"
+    case .retry: return "这条先存在手表上。连上 iPhone 后会接着同步。"
     }
   }
 }
@@ -234,7 +234,7 @@ private struct TrainingModePicker: View {
         Text("盆底肌练习并非人人适合。已有盆底疼痛、排尿排便困难或盆底过紧时，先咨询专业人员；术后、孕产期按专业建议安排。")
           .font(.caption2)
           .foregroundStyle(.secondary)
-        Text("正常呼吸，向内向上轻提，避免夹臀、夹腿或腹部用力，随后充分放松。疼痛或不适加重时停练。阅读确认仅表示了解操作，不是医学筛查。参数在手机调整。")
+        Text("正常呼吸，向内向上轻提，别夹臀、夹腿或用腹部发力，然后充分放松。疼痛或不适加重时就停下。看过说明只表示知道怎么做，无法判断你适不适合练。想调节奏，可以去手机上改。")
           .font(.caption2)
           .foregroundStyle(.secondary)
 

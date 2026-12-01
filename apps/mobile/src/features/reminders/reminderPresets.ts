@@ -14,7 +14,7 @@ export const quietOptions = [
     title: '夜间勿扰',
   },
   {
-    description: '午休和夜里都安静，适合正常作息',
+    description: '午休和夜里暂停训练和久坐提醒',
     ranges: [
       { end: DEFAULT_LUNCH_QUIET_HOURS_END, id: 'lunch', start: DEFAULT_LUNCH_QUIET_HOURS_START },
       { end: DEFAULT_QUIET_HOURS_END, id: 'night', start: DEFAULT_QUIET_HOURS_START },
@@ -22,7 +22,7 @@ export const quietOptions = [
     title: '午休 + 夜间',
   },
   {
-    description: '小暗号全天待命',
+    description: '不额外设置勿扰时段',
     ranges: [],
     title: '关闭勿扰',
   },

@@ -35,13 +35,13 @@ export default function FriendsScreen() {
 
   return (
     <Screen>
-      <PageHeader subtitle="每段关系单独授权，默认不共享任何健康数据。" title="好友" />
+      <PageHeader subtitle="好友一开始看不到你的健康记录。哪些能看，你可以一个个设。" title="好友" />
       <PageStack gap="regular">
         {!user ? (
           <AppCard style={styles.emptyCard}>
             <UsersRound color={colors.privacy} size={28} strokeWidth={2.4} />
             <Text style={styles.emptyTitle}>先登录小提督</Text>
-            <Text style={styles.emptyBody}>登录后才能添加好友、配置权限和接收提醒。</Text>
+            <Text style={styles.emptyBody}>登录后就能加好友，选哪些记录给对方看，也能收到好友提醒。</Text>
             <AppButton onPress={() => router.push(routes.me)}>去登录</AppButton>
           </AppCard>
         ) : null}
@@ -52,7 +52,7 @@ export default function FriendsScreen() {
               <View>
                 <Text style={styles.headerText}>{friends.length}/20 位好友</Text>
                 <Text style={styles.statText}>
-                  {pendingCount > 0 ? `${pendingCount} 条提醒待回应` : '权限由你逐个决定'}
+                  {pendingCount > 0 ? `${pendingCount} 条提醒还没回` : '想分享什么，可以点进好友详情设置。'}
                 </Text>
               </View>
               <View style={styles.trailing}>
@@ -154,5 +154,5 @@ function dataPreview(friend: FriendSummary) {
     preview.habitCompletion === null ? null : `小账本 ${preview.habitCompletion}/4`,
     preview.toiletRecorded === null ? null : preview.toiletRecorded ? '蹲会儿已记' : '蹲会儿未记',
   ].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'TA 暂未授权今日数据';
+  return parts.length ? parts.join(' · ') : '这位好友还没分享今天的记录';
 }

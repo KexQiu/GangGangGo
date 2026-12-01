@@ -49,7 +49,7 @@ export default function RemindersScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.settings} title="提醒设置" />
 
-      <PageHeader subtitle="安排训练和起身提醒，选择通知文案与勿扰时段。" title="提醒小秘书" />
+      <PageHeader title="提醒小秘书" />
 
       <AppCard muted style={styles.summaryCard}>
         <View style={styles.summaryIcon}>
@@ -58,7 +58,7 @@ export default function RemindersScreen() {
         <View style={styles.summaryCopy}>
           <Text style={styles.summaryTitle}>
             {isSyncing
-              ? '正在校准提醒…'
+              ? '正在安排提醒…'
               : error
                 ? '提醒需要重试'
                 : needsPermission
@@ -80,12 +80,12 @@ export default function RemindersScreen() {
           <View style={styles.permissionHeader}>
             <ShieldCheck color={colors.info} size={22} strokeWidth={2.4} />
             <View style={styles.permissionCopy}>
-              <Text style={styles.permissionTitle}>让小暗号能出门</Text>
-              <Text style={styles.permissionText}>不开权限也能保存设置，只是 App 退到后台后，小秘书没法敲门。</Text>
+              <Text style={styles.permissionTitle}>想在 App 外也收到小暗号？</Text>
+              <Text style={styles.permissionText}>打开通知就行。现在不开也可以，提醒时间能先存着。</Text>
             </View>
           </View>
           <AppButton onPress={() => void requestPermissionAndSync()} style={styles.permissionButton}>
-            {isSyncing ? '正在敲门...' : '开启系统通知'}
+            {isSyncing ? '稍等一下…' : '打开通知'}
           </AppButton>
         </AppCard>
       ) : null}
@@ -104,14 +104,14 @@ export default function RemindersScreen() {
       <Text style={styles.groupTitle}>菊花抬提醒</Text>
       <AppCard style={styles.settingsCard}>
         <SettingHeader
-          description="菊花抬是盆底肌收缩与放松练习。提醒频率不等于适合个人的训练量。"
+          description="提醒只管时间。菊花抬是盆底肌的收缩和放松练习，练多少还得看自己的情况。"
           icon={FlowerLiftIcon}
           onValueChange={(enabled) => void setKegelEnabled(enabled)}
           title="到点小暗号"
           value={settings.kegelEnabled}
         />
 
-        <Text style={styles.fieldLabel}>每天敲几次</Text>
+        <Text style={styles.fieldLabel}>每天提醒几次？</Text>
         <View style={styles.segmentRow}>
           {kegelReminderCounts.map((count) => (
             <SegmentOption
@@ -130,14 +130,14 @@ export default function RemindersScreen() {
       <Text style={styles.groupTitle}>久坐提醒</Text>
       <AppCard style={styles.settingsCard}>
         <SettingHeader
-          description="每天 09:00–21:00，按固定时段提醒；每段可提醒时间开始后，间隔指定分钟再发出。"
+          description="每天 09:00–21:00 提醒。每段可提醒的时间开始后，先等你选的间隔，再发第一条。"
           icon={PersonStanding}
           onValueChange={(enabled) => void setSedentaryEnabled(enabled)}
           title="起身透气提醒"
           value={settings.sedentaryEnabled}
         />
 
-        <Text style={styles.fieldLabel}>隔多久喊一次</Text>
+        <Text style={styles.fieldLabel}>隔多久提醒一次？</Text>
         <View style={styles.segmentRow}>
           {SEDENTARY_INTERVAL_OPTIONS.map((interval) => (
             <SegmentOption
@@ -153,18 +153,19 @@ export default function RemindersScreen() {
       </AppCard>
 
       <Text style={styles.fieldNote}>
-        提醒每天重复，无需每天打开 App。系统专注模式、省电或通知权限可能影响实际送达；回到 App 时会重新校准。
+        不用每天打开
+        App，提醒也会重复。专注模式、省电设置或通知权限可能影响你能不能收到。回到小提督时，会再检查一遍提醒安排。
       </Text>
 
       <Text style={styles.groupTitle}>隐私和勿扰</Text>
       <AppCard style={styles.settingsCard}>
         <SettingHeader
-          description="仅训练和久坐提醒使用含蓄文案；不影响好友通知、蹲会儿提醒、锁屏或灵动岛内容。"
+          description="只换训练和久坐提醒的说法，让内容含蓄一点。好友通知、蹲会儿提醒，以及锁屏和灵动岛上的计时，照常显示。"
           icon={Bell}
           onValueChange={(enabled) => {
             void updateSettings({ privacyMode: enabled });
           }}
-          title="训练与久坐通知暗号"
+          title="用小暗号提醒训练和起身"
           value={settings.privacyMode}
         />
 

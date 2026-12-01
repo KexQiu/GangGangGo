@@ -10,9 +10,9 @@ import { useAppTheme } from '../../theme/themeProvider';
 import { getHabitLevelStandard } from '../habits/habitStandards';
 
 const levelCopy: Record<FriendDataLevel, string> = {
-  detailed: '完整数据',
-  none: '未授权',
-  summary: '低敏概览',
+  detailed: '每日详情',
+  none: '未分享',
+  summary: '概况',
 };
 
 const toiletShapeCopy: Record<string, string> = {
@@ -51,9 +51,7 @@ export function FriendDataDetailModal({ day, onClose }: Props) {
     <AppSheet
       accessibilityLabel="关闭历史数据详情"
       contentContainerStyle={styles.content}
-      eyebrow="授权数据日志"
       onClose={onClose}
-      subtitle="只展示 TA 在这一天授权给你的信息"
       title={formatDate(displayedDay.date)}
       visible={Boolean(day)}
     >
@@ -61,7 +59,7 @@ export function FriendDataDetailModal({ day, onClose }: Props) {
         <>
           <View style={styles.privacyNote}>
             <LockKeyhole color={colors.privacy} size={16} strokeWidth={2.4} />
-            <Text style={styles.privacyNoteText}>数据权限由 TA 单独设置，未授权字段不会出现在这里。</Text>
+            <Text style={styles.privacyNoteText}>这里只显示这位好友愿意和你分享的当天记录。</Text>
           </View>
 
           <View style={styles.overviewRow}>
@@ -76,8 +74,8 @@ export function FriendDataDetailModal({ day, onClose }: Props) {
             ) : displayedDay.training.level === 'summary' ? (
               <Text style={styles.summaryCopy}>
                 {displayedDay.training.trainingRecorded
-                  ? '今天已有训练记录，包含提前结束并保存的记录。'
-                  : '今天暂无训练记录，不代表需要加练。'}
+                  ? '这天有训练记录，提前结束后保存的也算。'
+                  : '这天还没有训练记录，也不用为了补记录加练。'}
               </Text>
             ) : (
               <View style={styles.metricRow}>
@@ -221,7 +219,7 @@ function LockedState() {
   return (
     <View style={styles.lockedState}>
       <LockKeyhole color={colors.textSubtle} size={15} strokeWidth={2.4} />
-      <Text style={styles.lockedText}>TA 暂未授权此项数据</Text>
+      <Text style={styles.lockedText}>这位好友还没分享这一项</Text>
     </View>
   );
 }
@@ -300,18 +298,18 @@ function countEntries(counts: Record<string, number>, labels: Record<string, str
 }
 
 function trainingOverview(day: FriendSharedDay) {
-  if (day.training.level === 'none') return '未授权';
+  if (day.training.level === 'none') return '未分享';
   if (day.training.level === 'summary') return day.training.trainingRecorded ? '已记录' : '未记录';
   return `${day.training.sessionCount} 条记录`;
 }
 
 function habitOverview(day: FriendSharedDay) {
-  if (day.habit.level === 'none') return '未授权';
+  if (day.habit.level === 'none') return '未分享';
   return `${day.habit.completionCount}/4`;
 }
 
 function toiletOverview(day: FriendSharedDay) {
-  if (day.toilet.level === 'none') return '未授权';
+  if (day.toilet.level === 'none') return '未分享';
   if (day.toilet.level === 'summary') return day.toilet.toiletRecorded ? '已记录' : '未记录';
   return `${day.toilet.sessionCount} 次`;
 }

@@ -167,7 +167,7 @@ export default function TrainingSessionScreen() {
         </Text>
         {clock?.interrupted && (
           <Text accessibilityRole="alert" style={styles.safetyHint}>
-            节奏已中断，请先放松。本次未完整提示的动作不会补记。
+            刚才停了一下，先放松。还没提示完的动作不会补记。
           </Text>
         )}
         {clock?.stale && !clock.draft && (
@@ -178,7 +178,7 @@ export default function TrainingSessionScreen() {
       {clock?.draft ? (
         <AppCard style={styles.tipsCard}>
           <Text style={styles.tipsTitle}>本次练习有没有不适？</Text>
-          <Text style={styles.tipsText}>反馈不会改变已冻结的次数和时间。可以跳过，记录为“未反馈”。</Text>
+          <Text style={styles.tipsText}>怎么选都不会改动这次的次数和用时。也可以跳过，会记为「未反馈」。</Text>
           {clock.draft.feedback === 'reported' && (
             <Text style={styles.safetyHint}>已记录因不适停止。请停止练习；疼痛或症状加重时咨询专业人员。</Text>
           )}

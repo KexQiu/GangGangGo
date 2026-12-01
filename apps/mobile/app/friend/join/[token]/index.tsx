@@ -36,7 +36,7 @@ export default function JoinFriendScreen() {
   return (
     <Screen>
       <AppTopBar fallbackHref={routes.friends} title="添加好友" />
-      <PageHeader subtitle="确认后建立双向好友关系，所有权限默认关闭。" title="确认好友邀请" />
+      <PageHeader subtitle="确认后，你们就互相加上好友了。分享权限一开始都是关着的。" title="确认好友邀请" />
       <PageStack>
         <AppCard style={styles.card}>
           {preview ? (

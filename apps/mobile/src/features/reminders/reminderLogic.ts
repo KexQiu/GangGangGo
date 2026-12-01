@@ -70,22 +70,22 @@ export function getReminderCopy(kind: ReminderKind, privacyMode: boolean) {
   if (kind === 'kegel') {
     return privacyMode
       ? {
-          body: '练习提醒到了，按适合自己的节奏安排。',
+          body: '到你设的练习时间了。今天怎么练，按自己的情况来。',
           title: '小花锻炼时间',
         }
       : {
-          body: '按适合自己的节奏练习，收缩后充分放松。',
+          body: '按自己的节奏来，收缩以后记得充分放松。',
           title: '菊花抬时间',
         };
   }
 
   return privacyMode
     ? {
-        body: '站起来晃一晃，别让身体坐成定格画面。',
+        body: '先放一放手头的事，起来走两步吧。',
         title: '换个姿势',
       }
     : {
-        body: '离座 1 分钟，今天就算赚到。',
+        body: '起来走一分钟，回来再接着忙。',
         title: '久坐暂停',
       };
 }

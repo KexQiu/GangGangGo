@@ -33,7 +33,7 @@ export default function TrainingScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.home} title="菊花抬" />
 
-      <PageHeader subtitle="选个节奏轻抬轻放。有未完成训练时，点击开始会恢复上次进度。" title="小花今日营业" />
+      <PageHeader subtitle="上次没练完？点「开始」就能接着上次的进度。" title="小花今日营业" />
 
       <AppCard style={styles.guidanceCard}>
         <Text style={styles.summaryTitle}>开始前确认是否适合</Text>
@@ -52,7 +52,7 @@ export default function TrainingScreen() {
             {target === null ? '未设置每日目标' : todayCount >= target ? '今日记录目标已完成' : '今日菊花抬进度'}
           </Text>
           <Text style={styles.summaryText}>
-            今日完整完成 {todayCount} 组。按个人情况安排，记录目标不是医学建议量，不必为凑目标加练。
+            今天完整练了 {todayCount} 组。目标只用来记数，练多少看自己的情况，不用为了凑数加练。
           </Text>
         </View>
       </AppCard>
@@ -89,7 +89,7 @@ export default function TrainingScreen() {
                     {adjusted ? ' · 已调整' : ''}
                   </Text>
                   <Text style={styles.presetDescription}>
-                    {adjusted ? '按已调整的节奏练习，充分放松，不必勉强完成。' : preset.description}
+                    {adjusted ? '用你调好的节奏来练。记得充分放松，做不完也不用勉强。' : preset.description}
                   </Text>
                 </View>
               </View>

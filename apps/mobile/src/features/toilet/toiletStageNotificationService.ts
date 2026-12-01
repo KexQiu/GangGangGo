@@ -27,19 +27,19 @@ const toiletStageNotifications: ToiletStageNotification[] = [
     title: '小声敲门',
   },
   {
-    body: '差不多该收工了，别让局部压力加班。',
+    body: '10 分钟了，先收工吧。',
     stage: 'strong_warning',
     thresholdSeconds: 10 * 60,
     title: '差不多该收工了',
   },
   {
-    body: '这趟有点长，先收工，手机小剧场下次再播。',
+    body: '15 分钟了，先起来歇会儿吧。',
     stage: 'overtime',
     thresholdSeconds: 15 * 60,
-    title: '蹲会儿长会了',
+    title: '该收工了',
   },
   {
-    body: '真的该收工了，给小花一点下班时间。',
+    body: '已经 20 分钟了，先起来吧。',
     stage: 'severe_warning',
     thresholdSeconds: 20 * 60,
     title: '真的该收工了',

@@ -92,36 +92,36 @@ export function getHabitFeedback(checkIn: HabitCheckIn | null | undefined): stri
   const completion = calculateHabitCompletion(checkIn);
 
   if (completion === habitKeys.length) {
-    return '今天 4 项都记上了，小账本很完整。';
+    return '今天四项都记上了。';
   }
 
   if (completion > 0) {
-    return `已记录 ${completion}/4 项，剩下的可按实际情况补充。`;
+    return `今天记了 ${completion} 项。剩下的想记再补。`;
   }
 
-  return '先点一项开张，不需要填精确数字。';
+  return '挑一项先开张，记个大概就行。';
 }
 
 export function getHabitPositiveFeedback(checkIn: HabitCheckIn | null | undefined, streak = 0): string {
   const completion = calculateHabitCompletion(checkIn);
 
   if (completion === habitKeys.length && streak > 1) {
-    return `已连续 ${streak} 天完整记录。记录完整不代表健康达标。`;
+    return `已经连续 ${streak} 天把四项都记上了。这里数的是记了几项，健康好不好还要看具体情况。`;
   }
 
   if (completion === habitKeys.length) {
-    return '今天 4 项都已记录，按实际情况填写就好。';
+    return '今天四项都记上了。';
   }
 
   if (completion >= 2) {
-    return `已记 ${completion}/4，今天已经不是空白页。`;
+    return `今天记了 ${completion} 项，想起来可以再补。`;
   }
 
   if (completion === 1) {
-    return '已经开张，再补几项会更清楚。';
+    return '小账本开张了，第一笔记上了。';
   }
 
-  return '按实际情况记录。快捷记录使用卡片所示分档，排便可单独填写。';
+  return '点一下就按卡片上写的档记。排便可以单独填。';
 }
 
 function addDays(date: Date, days: number): Date {

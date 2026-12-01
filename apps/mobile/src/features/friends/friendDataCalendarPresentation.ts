@@ -76,17 +76,17 @@ function buildAccessibilityLabel(day: FriendSharedDay) {
 }
 
 function trainingLabel(day: FriendSharedDay) {
-  if (day.training.level === 'none') return '菊花抬未授权';
+  if (day.training.level === 'none') return '菊花抬未分享';
   return day.training.trainingRecorded ? '菊花抬已记录' : '菊花抬未记录';
 }
 
 function habitLabel(day: FriendSharedDay) {
-  if (day.habit.level === 'none') return '小账本未授权';
+  if (day.habit.level === 'none') return '小账本未分享';
   return `小账本 ${day.habit.completionCount} 项`;
 }
 
 function toiletLabel(day: FriendSharedDay) {
-  if (day.toilet.level === 'none') return '蹲会儿未授权';
+  if (day.toilet.level === 'none') return '蹲会儿未分享';
   return day.toilet.toiletRecorded ? '蹲会儿已记录' : '蹲会儿未记录';
 }
 

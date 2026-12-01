@@ -113,24 +113,24 @@ struct WatchToiletView: View {
 
   private var statusText: String {
     guard session.todayState.toilet.isRunning else {
-      return "当前没有进行中的蹲会儿。"
+      return "还没开始计时。"
     }
 
     if session.todayState.toilet.isPaused {
-      return "已暂停，需要继续时轻点一下。"
+      return "暂停了，想接着计时就点「继续」。"
     }
 
     switch session.todayState.currentToiletStage(now: now) {
     case .gentleWarning:
-      return "正事办完就撤。"
+      return "办完就收工，没便意也不用等。"
     case .strongWarning:
-      return "差不多该收工了，别让局部压力加班。"
+      return "已经 10 分钟了，先收工吧，别一直坐着或用力。"
     case .overtime:
-      return "这趟有点长，手机小剧场下次再播。"
+      return "这趟有点久了，先起来歇会儿吧。"
     case .severeWarning:
-      return "给小花一点下班时间。"
+      return "已经 20 分钟了，先结束，别再用力。"
     case .normal, .none:
-      return "办正事中，手机先别开小剧场。"
+      return "正事办完就撤。"
     }
   }
 

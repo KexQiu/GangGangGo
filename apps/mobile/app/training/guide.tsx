@@ -40,7 +40,7 @@ export default function TrainingGuideScreen() {
             <Text style={{ color: colors.text, lineHeight: 24 }}>{text}</Text>
           </AppCard>
         ))}
-        <Text style={{ color: colors.textMuted }}>阅读说明仅表示了解操作，不代表已完成医学筛查。</Text>
+        <Text style={{ color: colors.textMuted }}>这份说明教你怎么做，无法判断你适不适合练。</Text>
         <AppButton disabled={saving} onPress={() => void confirm()}>
           {isTrainingPresetId(presetId) ? '已了解，开始准备' : '已了解，选择节奏'}
         </AppButton>

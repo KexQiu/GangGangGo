@@ -229,12 +229,12 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
         <View style={styles.statsRow}>
           <View style={styles.statItem}>
             <Text style={styles.statValue}>{streak}</Text>
-            <Text style={styles.statLabel}>连续完整</Text>
+            <Text style={styles.statLabel}>连续记满（天）</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
             <Text style={styles.statValue}>{recentStats.fullCompletionDays}</Text>
-            <Text style={styles.statLabel}>近 7 天满卡</Text>
+            <Text style={styles.statLabel}>近 7 天记满（天）</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>

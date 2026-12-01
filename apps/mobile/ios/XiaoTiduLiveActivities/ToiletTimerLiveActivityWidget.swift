@@ -363,7 +363,7 @@ private func stagePillText(for state: ToiletTimerAttributes.ContentState) -> Str
   case "overtime":
     return "请结束"
   case "strong_warning":
-    return "加班中"
+    return "该收工了"
   case "gentle_warning":
     return "值班中"
   default:
@@ -382,7 +382,7 @@ private func compactStageText(for state: ToiletTimerAttributes.ContentState) -> 
   case "overtime":
     return "请结束"
   case "strong_warning":
-    return "加班中"
+    return "该收工了"
   case "gentle_warning":
     return "值班中"
   default:
@@ -470,7 +470,7 @@ private func fallbackStageTitle(for stageKey: String) -> String {
   case "overtime":
     return "请先结束如厕"
   case "strong_warning":
-    return "别再加班了"
+    return "先收工吧"
   case "gentle_warning":
     return "小花该下班了"
   default:
@@ -485,7 +485,7 @@ private func fallbackStageMessage(for stageKey: String) -> String {
   case "overtime":
     return "请先结束如厕"
   case "strong_warning":
-    return "别再加班了"
+    return "先收工吧"
   case "gentle_warning":
     return "小花该下班了"
   default:
