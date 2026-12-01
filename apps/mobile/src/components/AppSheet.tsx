@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 
 import { useAppTheme } from '../theme/themeProvider';
+import { AppToastHost } from './toast/AppToast';
 
 type AppSheetPresentation = 'dialog' | 'sheet';
 
@@ -116,7 +117,9 @@ export function AppSheet({
   return (
     <Modal animationType="none" onRequestClose={onClose} statusBarTranslucent transparent visible={isPresented}>
       <KeyboardAvoidingView
+        accessibilityViewIsModal
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        onAccessibilityEscape={onClose}
         style={[styles.root, presentation === 'dialog' ? styles.dialogRoot : null]}
       >
         <Animated.View pointerEvents="none" style={[styles.backdrop, { opacity: transitionProgress }]} />
@@ -128,8 +131,6 @@ export function AppSheet({
           style={styles.backdropPressTarget}
         />
         <Animated.View
-          accessibilityViewIsModal
-          onAccessibilityEscape={onClose}
           onLayout={(event) => setPanelHeight(event.nativeEvent.layout.height)}
           pointerEvents={visible ? 'auto' : 'none'}
           style={[
@@ -175,6 +176,7 @@ export function AppSheet({
             <View style={[styles.footer, { paddingBottom: Math.max(24, insets.bottom + 12) }]}>{footer}</View>
           ) : null}
         </Animated.View>
+        <AppToastHost inSheet />
       </KeyboardAvoidingView>
     </Modal>
   );

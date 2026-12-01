@@ -34,6 +34,46 @@ final class GangGangGoUITests: XCTestCase {
     waitForHome(in: app)
   }
 
+  func testHistoryCalendarVisitsEarliestMonthAndReturns() throws {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(tabButton("tab-trends", in: app), in: app)
+    let calendar = Calendar(identifier: .gregorian)
+    let today = calendar.startOfDay(for: Date())
+    let earliest = try XCTUnwrap(calendar.date(byAdding: .day, value: -89, to: today))
+    let firstMonth = try XCTUnwrap(calendar.dateInterval(of: .month, for: earliest)?.start)
+    var month = try XCTUnwrap(calendar.dateInterval(of: .month, for: today)?.start)
+
+    func dateKey(_ date: Date) -> String {
+      let parts = calendar.dateComponents([.year, .month, .day], from: date)
+      return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+    func visibleHeader(_ month: Date) -> XCUIElement {
+      let id = "daily-data-calendar.\(dateKey(month).prefix(7)).header"
+      let header = app.descendants(matching: .any).matching(identifier: id).firstMatch
+      XCTAssertTrue(header.waitForExistence(timeout: 8))
+      if !header.isHittable && header.frame.midY > app.frame.maxY { app.swipeUp() }
+      let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        header.isHittable && abs(header.frame.midX - app.frame.midX) < 10
+      }, object: header)
+      XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed, header.debugDescription)
+      return header
+    }
+
+    while month > firstMonth {
+      visibleHeader(month).coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.27)).tap()
+      month = try XCTUnwrap(calendar.date(byAdding: .month, value: -1, to: month))
+    }
+    _ = visibleHeader(firstMonth)
+    let date = dateKey(earliest)
+    let id = "daily-data-calendar.\(date.prefix(7)).day_\(date)"
+    tapWhenHittable(app.descendants(matching: .any).matching(identifier: id).firstMatch, in: app)
+    XCTAssertTrue(app.staticTexts["蹲会儿明细"].waitForExistence(timeout: 8))
+    tapWhenHittable(app.buttons["关闭"], in: app)
+    visibleHeader(firstMonth).coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.27)).tap()
+    _ = visibleHeader(try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: firstMonth)))
+  }
+
   func testHomeShowsToiletAndTrainingPriorityActions() {
     let app = launchApp()
     waitForHome(in: app)

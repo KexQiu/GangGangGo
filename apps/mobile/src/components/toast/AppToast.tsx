@@ -1,91 +1,36 @@
-import { useEffect } from 'react';
+import { useId, useLayoutEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { create } from 'zustand';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '../../theme/themeProvider';
+import { registerToastSheet, toastForHost, useToastStore, type AppToastType } from './toastStore';
 
-export type AppToastType = 'error' | 'info' | 'success';
+export { showToast, type AppToastType } from './toastStore';
 
-type AppToast = {
-  durationMs: number;
-  id: number;
-  message: string;
-  type: AppToastType;
-};
-
-type ShowToastOptions = {
-  durationMs?: number;
-  type?: AppToastType;
-};
-
-type ToastState = {
-  hideToast: () => void;
-  showToast: (message: string, options?: ShowToastOptions) => void;
-  toast: AppToast | null;
-};
-
-const defaultToastDurationMs = 3000;
-let nextToastId = 1;
-
-const useToastStore = create<ToastState>((set) => ({
-  hideToast: () => set({ toast: null }),
-  showToast: (message, options = {}) => {
-    const trimmedMessage = message.trim();
-
-    if (!trimmedMessage) {
-      return;
-    }
-
-    set({
-      toast: {
-        durationMs: options.durationMs ?? defaultToastDurationMs,
-        id: nextToastId,
-        message: trimmedMessage,
-        type: options.type ?? 'info',
-      },
-    });
-    nextToastId += 1;
-  },
-  toast: null,
-}));
-
-export function showToast(message: string, options?: ShowToastOptions) {
-  useToastStore.getState().showToast(message, options);
-}
-
-export function AppToastHost() {
+export function AppToastHost({ inSheet = false }: { inSheet?: boolean }) {
+  const id = useId();
+  useLayoutEffect(() => {
+    if (inSheet) return registerToastSheet(id);
+  }, [id, inSheet]);
+  const toast = useToastStore((state) => toastForHost(state, inSheet ? id : undefined));
   const { colors } = useAppTheme();
-  const hideToast = useToastStore((state) => state.hideToast);
-  const toast = useToastStore((state) => state.toast);
-  const styles = createStyles(colors, toast?.type ?? 'info');
-
-  useEffect(() => {
-    if (!toast) {
-      return undefined;
-    }
-
-    const timeout = setTimeout(() => {
-      const currentToast = useToastStore.getState().toast;
-
-      if (currentToast?.id === toast.id) {
-        hideToast();
-      }
-    }, toast.durationMs);
-
-    return () => clearTimeout(timeout);
-  }, [hideToast, toast]);
-
-  if (!toast) {
-    return null;
-  }
+  const insets = useSafeAreaInsets();
+  if (!toast) return null;
+  const styles = createStyles(colors, toast.type);
 
   return (
-    <SafeAreaView edges={['top']} pointerEvents="box-none" style={styles.overlay}>
-      <View accessibilityRole="alert" pointerEvents="none" style={styles.toast}>
+    <View pointerEvents="box-none" style={[styles.overlay, { paddingTop: insets.top }]}>
+      <View
+        accessible
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={toast.message}
+        pointerEvents="none"
+        style={styles.toast}
+      >
         <Text style={styles.text}>{toast.message}</Text>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 

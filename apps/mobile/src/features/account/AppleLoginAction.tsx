@@ -1,9 +1,9 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { AppButton } from '../../components/AppButton';
-import { showToast } from '../../components/toast/AppToast';
 import { useAppTheme } from '../../theme/themeProvider';
 import { trackGrowthEvent } from '../growth/growthEventTracker';
 import { isAppleSignInAvailable, signInWithApple } from './appleSignIn';
@@ -21,13 +21,17 @@ export function AppleLoginAction({
   const { colors, resolvedScheme } = useAppTheme();
   const [availability, setAvailability] = useState<'checking' | 'available' | 'unavailable' | 'error'>('checking');
   const [pending, setPending] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const authLoading = useAuthStore((state) => state.isLoading);
   const mounted = useRef(true);
+  const submitting = useRef(false);
+  const focus = useRef<AbortController | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
   const styles = StyleSheet.create({
     button: { width: '100%', height: 54 },
     container: { gap: 8 },
+    hint: { color: colors.warning, fontSize: 14, lineHeight: 21 },
     message: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
   });
 
@@ -49,20 +53,36 @@ export function AppleLoginAction({
     };
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      const visit = new AbortController();
+      focus.current = visit;
+      return () => visit.abort();
+    }, []),
+  );
+
   async function login() {
-    if (pending || authLoading || !activeRef.current) return;
+    const visit = focus.current;
+    if (submitting.current || useAuthStore.getState().isLoading || !activeRef.current || !visit || visit.signal.aborted)
+      return;
+    const isCurrent = () => mounted.current && activeRef.current && !visit.signal.aborted;
+    submitting.current = true;
+    setHint(null);
     setPending(true);
     try {
-      const result = await signInWithApple(() => mounted.current && activeRef.current);
+      const result = await signInWithApple(isCurrent);
       if (result === 'signed_in') {
         trackGrowthEvent('login_completed', { source });
-        if (mounted.current) onSuccess();
-      } else if (result === 'unavailable' && mounted.current) {
+        if (isCurrent()) onSuccess();
+      } else if (result === 'unavailable' && isCurrent()) {
         setAvailability('unavailable');
+      } else if (result === 'busy' && isCurrent()) {
+        setHint('上一次 Apple 登录还没结束，请等一会儿再试。');
       }
     } catch {
-      if (mounted.current && activeRef.current) showToast('Apple 登录暂时未完成，请稍后重试。', { type: 'error' });
+      if (isCurrent()) setHint('Apple 登录没能完成。可以再点一次下方的按钮。');
     } finally {
+      submitting.current = false;
       if (mounted.current) setPending(false);
     }
   }
@@ -80,7 +100,13 @@ export function AppleLoginAction({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.message}>继续即按上述范围登录并同步。</Text>
+      {hint ? (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.hint}>
+          {hint}
+        </Text>
+      ) : (
+        <Text style={styles.message}>登录后，会按上面的说明同步你的记录。</Text>
+      )}
       <View
         pointerEvents={pending || authLoading ? 'none' : 'auto'}
         accessibilityState={{ busy: pending || authLoading }}

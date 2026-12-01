@@ -80,9 +80,47 @@ describe('native Apple login orchestration', () => {
     expect(await createAppleSignInFlow(dependencies)(() => active)).toBe('stale');
     expect(dependencies.authenticate).not.toHaveBeenCalled();
   });
-  it('does not report success when the API rejects the login', async () => {
-    dependencies.authenticate.mockResolvedValue(false);
-    expect(await createAppleSignInFlow(dependencies)()).toBe('failed');
+  it('allows a new visit to retry after the previous visit receives a late authorization', async () => {
+    const oldVisit = new AbortController();
+    const flow = createAppleSignInFlow(dependencies);
+    let complete!: (credential: { identityToken: string; state: string }) => void;
+    dependencies.signIn.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const firstAttempt = flow(() => !oldVisit.signal.aborted);
+    await vi.waitFor(() => expect(dependencies.signIn).toHaveBeenCalledOnce());
+    oldVisit.abort();
+    expect(await flow()).toBe('busy');
+    complete({ identityToken: 'old-visit-token', state });
+    expect(await firstAttempt).toBe('stale');
+    expect(dependencies.authenticate).not.toHaveBeenCalled();
+
+    dependencies.createRandomValue.mockReturnValueOnce(nonce).mockReturnValueOnce(state);
+    expect(await flow()).toBe('signed_in');
+    expect(dependencies.authenticate).toHaveBeenCalledExactlyOnceWith({
+      identityToken: 'signed-token',
+      nonce,
+      nickname: '用户',
+    });
+  });
+  it('keeps a native error from a dismissed screen silent', async () => {
+    const visit = new AbortController();
+    dependencies.signIn.mockImplementationOnce(async () => {
+      visit.abort();
+      throw new Error('native failure');
+    });
+    expect(await createAppleSignInFlow(dependencies)(() => !visit.signal.aborted)).toBe('stale');
+    expect(dependencies.authenticate).not.toHaveBeenCalled();
+  });
+  it('allows retrying after the API rejects the login', async () => {
+    dependencies.authenticate.mockResolvedValueOnce(false);
+    const flow = createAppleSignInFlow(dependencies);
+    expect(await flow()).toBe('failed');
+    dependencies.createRandomValue.mockReturnValueOnce(nonce).mockReturnValueOnce(state);
+    expect(await flow()).toBe('signed_in');
   });
   it('propagates native errors without trying another login identity', async () => {
     dependencies.signIn.mockRejectedValue(new Error('native failure'));

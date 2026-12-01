@@ -20,13 +20,15 @@ export type AppleSignInResult = 'signed_in' | 'cancelled' | 'unavailable' | 'sta
 export function createAppleSignInFlow(dependencies: AppleSignInDependencies) {
   let inFlight = false;
   return async (isActive: () => boolean = () => true): Promise<AppleSignInResult> => {
+    if (!isActive()) return 'stale';
     if (inFlight) return 'busy';
     inFlight = true;
     try {
       const generation = dependencies.captureGeneration();
       const isCurrent = () => isActive() && dependencies.isGenerationCurrent(generation);
-      if (!(await dependencies.isAvailable())) return 'unavailable';
+      const available = await dependencies.isAvailable();
       if (!isCurrent()) return 'stale';
+      if (!available) return 'unavailable';
       const nonce = dependencies.createRandomValue();
       const state = dependencies.createRandomValue();
       const credential = await dependencies.signIn({ nonce, state });
@@ -43,6 +45,7 @@ export function createAppleSignInFlow(dependencies: AppleSignInDependencies) {
         ? 'signed_in'
         : 'failed';
     } catch (error) {
+      if (!isActive()) return 'stale';
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ERR_REQUEST_CANCELED') {
         return 'cancelled';
       }
