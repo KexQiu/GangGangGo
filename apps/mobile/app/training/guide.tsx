@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { AppButton } from '../../src/components/AppButton';
 import { AppCard } from '../../src/components/AppCard';
@@ -9,20 +9,31 @@ import { useTrainingPreferencesStore } from '../../src/features/training/trainin
 import { trainingEligibilityGuidance, trainingSafetyGuidance } from '../../src/features/safety/healthGuidance';
 import { useAppTheme } from '../../src/theme/themeProvider';
 import { isTrainingPresetId } from '../../src/features/training/presets';
+import { authSessionContext } from '../../src/api/sessionContext';
+import { routes } from '../../src/navigation/routes';
 export default function TrainingGuideScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const { presetId } = useLocalSearchParams<{ presetId?: string }>();
   const { colors } = useAppTheme();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const confirming = useRef(false);
   async function confirm() {
+    if (confirming.current) return;
+    const generation = authSessionContext.getGeneration();
+    confirming.current = true;
+    setError(null);
     setSaving(true);
     try {
       await useTrainingPreferencesStore.getState().update({ onboardingSeen: true });
-      router.replace(isTrainingPresetId(presetId) ? `/training/session?presetId=${presetId}` : '/training');
+      if (!navigation.isFocused() || !authSessionContext.isGenerationCurrent(generation)) return;
+      if (isTrainingPresetId(presetId)) router.replace({ pathname: routes.trainingSession, params: { presetId } });
+      else router.dismissTo(routes.training);
     } catch (error) {
       setError(error instanceof Error ? error.message : '保存失败，请重试');
     } finally {
+      confirming.current = false;
       setSaving(false);
     }
   }

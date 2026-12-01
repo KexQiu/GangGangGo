@@ -1,4 +1,4 @@
-export type NotificationPermissionState = 'denied' | 'granted' | 'unknown';
+export type NotificationPermissionState = 'blocked' | 'denied' | 'granted' | 'unknown';
 
 export type QuietHoursRange = {
   end: string;

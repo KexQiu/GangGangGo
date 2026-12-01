@@ -93,23 +93,27 @@ export default function TrainingCompleteScreen() {
             variant="warning"
             onPress={() => void reminder.updateSettings({ kegelEnabled: false })}
           >
-            {reminder.settings.kegelEnabled ? '暂停训练提醒' : '训练提醒已关闭，需手动开启'}
+            {!reminder.hasHydrated
+              ? '正在读取提醒设置…'
+              : reminder.settings.kegelEnabled
+                ? '暂停训练提醒'
+                : '训练提醒已关闭'}
           </AppButton>
         </>
       )}
       {(error || reminder.error) && (
         <Text accessibilityRole="alert" style={styles.safetyText}>
-          {error ?? reminder.error}
+          {error ?? (reminder.retrySave ? '提醒设置没能保存，可以再试一次。' : '暂时没能更新提醒。')}
         </Text>
       )}
       <AppButton onPress={() => router.push(routes.safety)} variant="secondary">
         查看安全与就医说明
       </AppButton>
       <View style={styles.actions}>
-        <AppButton onPress={() => router.replace(routes.training)} style={styles.actionButton} variant="secondary">
+        <AppButton onPress={() => router.dismissTo(routes.training)} style={styles.actionButton} variant="secondary">
           返回训练
         </AppButton>
-        <AppButton onPress={() => router.replace(routes.home)} style={styles.actionButton}>
+        <AppButton onPress={() => router.dismissTo(routes.home)} style={styles.actionButton}>
           回到首页
         </AppButton>
       </View>

@@ -48,10 +48,10 @@ export const useHabitStore = create<HabitState>((set, get) => ({
     set({ error: null, isHydrating: true });
 
     try {
-      const range = buildLocalDateRange(30);
+      const range = buildLocalDateRange(90);
       const page = await listHabitCheckInsPage({
         fromDate: range.fromDate,
-        limit: 30,
+        limit: 90,
         toDateExclusive: range.toDateExclusive,
       });
       if (revision !== hydrationRevision) return;
@@ -60,7 +60,7 @@ export const useHabitStore = create<HabitState>((set, get) => ({
       if (revision !== hydrationRevision) return;
       set({
         error: error instanceof Error ? error.message : '健康打卡加载失败',
-        hasHydrated: true,
+        hasHydrated: false,
         isHydrating: false,
       });
     }

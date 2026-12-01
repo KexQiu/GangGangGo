@@ -18,6 +18,30 @@ beforeEach(() => {
 });
 
 describe('Watch timer persistence', () => {
+  it('preserves the same timer when reopened or paused and resumed twice from the phone', async () => {
+    const actions = useToiletTimerSessionStore.getState();
+    expect(await actions.startSession('2026-09-28T01:00:00Z')).toBeNull();
+    expect(useToiletTimerSessionStore.getState().session).toBe(session);
+    await actions.pauseSession(79);
+    await actions.pauseSession(80);
+    expect(useToiletTimerSessionStore.getState().session?.baseElapsedSeconds).toBe(79);
+    await actions.resumeSession();
+    const resumed = useToiletTimerSessionStore.getState().session;
+    await actions.resumeSession();
+    expect(useToiletTimerSessionStore.getState().session).toBe(resumed);
+  });
+
+  it('rolls back a phone start or discard that fails to reach local storage', async () => {
+    const actions = useToiletTimerSessionStore.getState();
+    storage.setItem.mockRejectedValueOnce(new Error('disk full'));
+    await expect(actions.clearSession()).rejects.toThrow('disk full');
+    expect(useToiletTimerSessionStore.getState().session).toBe(session);
+    await actions.clearSession();
+    storage.setItem.mockRejectedValueOnce(new Error('disk full'));
+    await expect(actions.startSession(session.startedAt)).rejects.toThrow('disk full');
+    expect(useToiletTimerSessionStore.getState().session).toBeNull();
+  });
+
   it('waits for storage and restores the previous session on failure', async () => {
     let reject!: (error: Error) => void;
     storage.setItem.mockImplementationOnce(

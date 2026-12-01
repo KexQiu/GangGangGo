@@ -3,12 +3,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildDataTrendModel,
+  formatTrendValue,
   getTrendSelectionIndex,
   shouldCaptureTrendGesture,
   trendChartFrame,
 } from '../dataTrendPresentation';
 
 describe('data trend presentation', () => {
+  it('shows the recorded duration without rounding short visits to zero or up to the next minute', () => {
+    expect(formatTrendValue(1 / 60, 'toilet')).toBe('1 秒');
+    expect(formatTrendValue(599 / 60, 'toilet')).toBe('9 分 59 秒');
+    expect(formatTrendValue(10, 'toilet')).toBe('10 分钟');
+    expect(formatTrendValue(null, 'toilet')).toBe('无记录');
+  });
   it('maps touches against the inset plot instead of the whole container', () => {
     const width = 375;
     const left = (trendChartFrame.plotLeft / trendChartFrame.width) * width;

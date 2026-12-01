@@ -13,10 +13,13 @@ import { useTrainingPreferencesStore } from './trainingPreferencesStore';
 
 export function useTrainingClock(presetId: string | undefined) {
   const runtime = useRef<{ clock: TrainingClock; generation: number; key: string } | null>(null);
+  const accountReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
+  const generation = useAuthStore(() => authSessionContext.getGeneration());
   const lifecycle = useRef<ReturnType<typeof startTrainingClockLifecycle> | null>(null);
   const [, redraw] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const publish = useCallback((error?: unknown) => {
     if (error !== undefined)
       setError(error ? (error instanceof Error ? error.message : '训练进度保存失败，请重试。') : null);
@@ -24,8 +27,10 @@ export function useTrainingClock(presetId: string | undefined) {
   }, []);
   useFocusEffect(
     useCallback(() => {
+      if (!accountReady || (runtime.current && runtime.current.generation !== generation)) return;
       let disposed = false;
-      const generation = authSessionContext.getGeneration();
+      setReady(false);
+      setError(null);
       void (async () => {
         try {
           if (!runtime.current) {
@@ -49,7 +54,6 @@ export function useTrainingClock(presetId: string | undefined) {
             );
             runtime.current = { clock, generation, key };
           }
-          if (AppState.currentState !== 'active') runtime.current.clock.pause();
           lifecycle.current = startTrainingClockLifecycle(runtime.current.clock, publish);
           setReady(true);
           publish(null);
@@ -57,21 +61,14 @@ export function useTrainingClock(presetId: string | undefined) {
           if (!disposed) publish(error);
         }
       })();
-      const unsubscribe = useAuthStore.subscribe(() => {
-        if (runtime.current && !authSessionContext.isGenerationCurrent(runtime.current.generation)) {
-          lifecycle.current?.();
-          lifecycle.current = null;
-          setReady(false);
-          publish(new Error('账号已切换，请返回后继续。'));
-        }
-      });
       return () => {
         disposed = true;
         lifecycle.current?.();
         lifecycle.current = null;
-        unsubscribe();
       };
-    }, [presetId, publish]),
+      // 点「重新读取训练进度」时，页面仍在前台，也要再执行一次读取。
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [accountReady, generation, presetId, publish, readAttempt]),
   );
   const confirmPrompt = useCallback(() => {
     const current = runtime.current;
@@ -109,10 +106,11 @@ export function useTrainingClock(presetId: string | undefined) {
     AsyncStorage.removeItemSync(current.key);
     runtime.current = null;
   }
-  const clock = runtime.current?.clock;
+  const ownerChanged = runtime.current !== null && runtime.current.generation !== generation;
+  const clock = accountReady && !ownerChanged ? runtime.current?.clock : undefined;
   return {
-    ready,
-    error,
+    ready: ready && Boolean(clock),
+    error: ownerChanged ? '账号已切换，请回到训练页。' : error,
     clock,
     generation: runtime.current?.generation,
     elapsedSeconds: clock?.elapsedSeconds ?? 0,
@@ -121,5 +119,6 @@ export function useTrainingClock(presetId: string | undefined) {
     confirmPrompt,
     clear,
     publish,
+    retryRead: accountReady && !ownerChanged ? () => setReadAttempt((attempt) => attempt + 1) : undefined,
   };
 }

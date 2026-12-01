@@ -1,7 +1,7 @@
 import XCTest
 
 final class GangGangGoUITests: XCTestCase {
-  private let metroURL = "http://localhost:8081"
+  private let metroURL = ProcessInfo.processInfo.environment["METRO_URL"] ?? "http://localhost:8081/?disableOnboarding=1"
 
   override func setUpWithError() throws {
     continueAfterFailure = false
@@ -21,10 +21,10 @@ final class GangGangGoUITests: XCTestCase {
     waitForHome(in: app)
 
     tapWhenHittable(tabButton("tab-trends", in: app), in: app)
-    XCTAssertTrue(app.staticTexts["今天到长期的节奏"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["数据回看"].waitForExistence(timeout: 10))
 
-    tapWhenHittable(tabButton("tab-team", in: app), in: app)
-    XCTAssertTrue(app.staticTexts["监督搭子"].waitForExistence(timeout: 10))
+    tapWhenHittable(tabButton("tab-friends", in: app), in: app)
+    XCTAssertTrue(app.staticTexts["好友"].waitForExistence(timeout: 10))
 
     tapWhenHittable(tabButton("tab-me", in: app), in: app)
     XCTAssertTrue(app.staticTexts["我的"].waitForExistence(timeout: 10))
@@ -46,6 +46,194 @@ final class GangGangGoUITests: XCTestCase {
     )
   }
 
+  func testHabitDetailRecordsTheChosenLevelOnFirstTap() {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons["打开小账本详情"], in: app)
+    tapWhenHittable(app.buttons["蔬果与全谷：有一些"], in: app)
+    XCTAssertTrue(app.buttons["蔬果与全谷：有一些"].isSelected)
+    tapWhenHittable(app.buttons["返回"], in: app)
+    XCTAssertTrue(app.buttons["蔬果全谷，已记录，有一些"].waitForExistence(timeout: 10))
+    tapWhenHittable(app.buttons["蔬果全谷，已记录，有一些"], in: app)
+    XCTAssertTrue(app.buttons["蔬果与全谷：有一些"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["今日饮水：4–7杯"].exists)
+    tapWhenHittable(app.buttons["清除此项"], in: app)
+    tapWhenHittable(app.buttons["返回"], in: app)
+    XCTAssertTrue(app.buttons["蔬果全谷，未记录"].waitForExistence(timeout: 5))
+  }
+
+  func testTimerStartsOnceAndResumesThePausedSession() {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons["蹲会儿，开始计时"], in: app)
+    declineNotificationPromptIfShown()
+    tapWhenHittable(app.buttons["暂停"], in: app)
+    XCTAssertTrue(app.staticTexts["计时已暂停"].waitForExistence(timeout: 5))
+    app.terminate()
+    let reopened = launchApp()
+    waitForHome(in: reopened)
+    tapWhenHittable(reopened.buttons["蹲会儿，查看已暂停的计时"], in: reopened)
+    tapWhenHittable(reopened.buttons["继续"], in: reopened)
+    tapWhenHittable(reopened.buttons["收工"], in: reopened)
+    tapWhenHittable(reopened.buttons["修改时长"], in: reopened)
+    XCTAssertTrue(reopened.staticTexts["调整时长"].waitForExistence(timeout: 5))
+    let minutes = reopened.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@", "分钟滚轮，")
+    ).firstMatch
+    XCTAssertTrue(minutes.waitForExistence(timeout: 5))
+    let original = minutes.label
+    minutes.swipeUp()
+    let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", original), object: minutes)
+    XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    tapWhenHittable(reopened.buttons["取消"], in: reopened)
+    tapWhenHittable(reopened.buttons["修改时长"], in: reopened)
+    XCTAssertTrue(reopened.descendants(matching: .any).matching(NSPredicate(format: "label == %@", original)).firstMatch.waitForExistence(timeout: 5))
+    tapWhenHittable(reopened.buttons["确认时长"], in: reopened)
+    tapWhenHittable(reopened.buttons["补充记录，可选"], in: reopened)
+    for _ in 0..<2 {
+      tapWhenHittable(reopened.buttons["自定义小信号"], in: reopened)
+      let input = reopened.textFields["自定义小信号名称"]
+      XCTAssertTrue(input.waitForExistence(timeout: 5))
+      input.tap()
+      let keyboardIntro = reopened.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+      if keyboardIntro.waitForExistence(timeout: 2), keyboardIntro.isHittable { keyboardIntro.tap() }
+      let name = "test-note"
+      input.typeText(name)
+      XCTAssertEqual(input.value as? String, name, input.debugDescription)
+      tapWhenHittable(reopened.buttons["添加并选中自定义小信号"], in: reopened)
+      let chip = reopened.buttons[name]
+      XCTAssertTrue(chip.waitForExistence(timeout: 5) && chip.isSelected)
+    }
+    tapWhenHittable(reopened.buttons["完成补充"], in: reopened)
+    tapWhenHittable(reopened.buttons["记好了"], in: reopened)
+    waitForHome(in: reopened)
+    XCTAssertTrue(reopened.buttons["蹲会儿，开始计时"].waitForExistence(timeout: 10))
+  }
+
+  func testHistoryKeepsChangesWhileReadingGuidanceAndReturnsToTheUpdatedDay() throws {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons["蹲会儿，开始计时"], in: app)
+    declineNotificationPromptIfShown()
+    tapWhenHittable(app.buttons["收工"], in: app)
+    tapWhenHittable(app.buttons["一般"], in: app)
+    tapWhenHittable(app.buttons["记好了"], in: app)
+    waitForHome(in: app)
+    tapWhenHittable(tabButton("tab-trends", in: app), in: app)
+    let metric = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "蹲会儿，", " 次")).firstMatch
+    XCTAssertTrue(metric.waitForExistence(timeout: 10))
+    let count = try XCTUnwrap(metric.label.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init).first)
+    tapWhenHittable(metric, in: app)
+    let edit = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "的记录，编辑或删除")).firstMatch
+    tapWhenHittable(edit, in: app)
+    tapWhenHittable(app.buttons["困难"], in: app)
+    tapWhenHittable(app.buttons["补充记录，可选"], in: app)
+    tapWhenHittable(app.buttons["颜色其他或不确定"], in: app)
+    tapWhenHittable(app.buttons["完成补充"], in: app)
+    tapWhenHittable(app.buttons["安全与就医说明"], in: app)
+    XCTAssertTrue(app.staticTexts["安全与就医说明"].firstMatch.waitForExistence(timeout: 8))
+    tapBack(in: app)
+    XCTAssertTrue(app.buttons["困难"].waitForExistence(timeout: 8) && app.buttons["困难"].isSelected)
+    tapBack(in: app)
+    tapWhenHittable(app.alerts.buttons["接着改"], in: app)
+    tapWhenHittable(app.buttons["保存修改"], in: app)
+    XCTAssertTrue(app.staticTexts["蹲会儿明细"].waitForExistence(timeout: 8), app.debugDescription)
+    tapWhenHittable(edit, in: app)
+    XCTAssertTrue(app.buttons["困难"].waitForExistence(timeout: 8) && app.buttons["困难"].isSelected)
+    tapWhenHittable(app.buttons["顺畅"], in: app)
+    XCTAssertTrue(app.buttons["顺畅"].isSelected)
+    tapBack(in: app)
+    tapWhenHittable(app.alerts.buttons["放弃修改"], in: app)
+    tapWhenHittable(edit, in: app)
+    XCTAssertTrue(app.buttons["困难"].waitForExistence(timeout: 8) && app.buttons["困难"].isSelected)
+    tapWhenHittable(app.buttons["删除本次记录"], in: app)
+    tapWhenHittable(app.alerts.buttons["删除"], in: app)
+    XCTAssertTrue(app.staticTexts["蹲会儿明细"].waitForExistence(timeout: 8))
+    tapWhenHittable(app.buttons["关闭"], in: app)
+    XCTAssertTrue(app.buttons["蹲会儿，\(count - 1) 次"].waitForExistence(timeout: 8))
+  }
+
+  func testReminderQuietTimesAndNotificationSettingsSurviveRelaunch() {
+    let app = launchApp()
+    func openReminders(_ app: XCUIApplication) {
+      waitForHome(in: app)
+      tapWhenHittable(tabButton("tab-me", in: app), in: app)
+      tapWhenHittable(app.buttons["设置"], in: app)
+      tapWhenHittable(app.buttons["管理暗号"], in: app)
+    }
+    openReminders(app)
+    let toggle = app.switches["到点小暗号"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+    if toggle.value as? String == "0" { toggle.tap() }
+    declineNotificationPromptIfShown()
+    let settings = app.buttons["去系统设置"]
+    if settings.waitForExistence(timeout: 4) {
+      tapWhenHittable(settings, in: app)
+      let systemSettings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+      XCTAssertTrue(systemSettings.wait(for: .runningForeground, timeout: 8))
+      let allow = systemSettings.switches.matching(
+        NSPredicate(format: "label IN %@", ["Allow Notifications", "允许通知"])
+      ).firstMatch
+      if !allow.waitForExistence(timeout: 3) {
+        func findSetting(_ labels: [String]) -> XCUIElement {
+          let item = systemSettings.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+          for _ in 0..<7 where !item.exists { systemSettings.swipeUp() }
+          return item
+        }
+        let notifications = findSetting(["Notifications", "通知"])
+        if notifications.exists {
+          tapWhenHittable(notifications, in: systemSettings)
+          if !allow.waitForExistence(timeout: 2) {
+            tapWhenHittable(findSetting(["小提督"]), in: systemSettings)
+          }
+        } else {
+          tapWhenHittable(findSetting(["App", "Apps", "应用"]), in: systemSettings)
+          tapWhenHittable(findSetting(["小提督"]), in: systemSettings)
+          tapWhenHittable(findSetting(["Notifications", "通知"]), in: systemSettings)
+        }
+      }
+      XCTAssertTrue(allow.waitForExistence(timeout: 6))
+      if allow.value as? String == "0" {
+        allow.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+      }
+      let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: allow)
+      XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed, systemSettings.debugDescription)
+      app.activate()
+    }
+    XCTAssertTrue(app.staticTexts["每日提醒已安排"].waitForExistence(timeout: 10), app.debugDescription)
+    let noQuiet = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "关闭勿扰")).firstMatch
+    tapWhenHittable(noQuiet, in: app)
+    tapWhenHittable(app.buttons["加一段"], in: app)
+    let later = app.buttons["勿扰时段 1，开始时间推后 15 分钟"]
+    tapWhenHittable(later, in: app)
+    tapWhenHittable(later, in: app)
+    XCTAssertTrue(app.staticTexts["21:30 到 22:00"].waitForExistence(timeout: 8))
+    app.terminate()
+    let reopened = launchApp()
+    openReminders(reopened)
+    XCTAssertTrue(reopened.staticTexts["21:30 到 22:00"].waitForExistence(timeout: 8))
+  }
+
+  func testTrainingSettingsKeepTwoQuickEditsAndRestoreOnePlan() {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "菊花抬，")).firstMatch, in: app)
+    tapWhenHittable(app.buttons["调整节奏与记录目标"], in: app)
+    tapWhenHittable(app.buttons["2 组"], in: app)
+    let moreRest = app.buttons["增加3 秒节奏放松秒数"]
+    tapWhenHittable(moreRest, in: app)
+    tapWhenHittable(moreRest, in: app)
+    XCTAssertTrue(app.staticTexts["3 秒节奏 · 已调整"].waitForExistence(timeout: 8))
+    tapBack(in: app)
+    tapWhenHittable(app.buttons["调整节奏与记录目标"], in: app)
+    XCTAssertTrue(app.buttons["2 组"].waitForExistence(timeout: 6) && app.buttons["2 组"].isSelected)
+    XCTAssertTrue(app.staticTexts["3 秒节奏放松秒数，5"].waitForExistence(timeout: 8))
+    tapWhenHittable(app.buttons["恢复此预设"].firstMatch, in: app)
+    XCTAssertTrue(app.staticTexts["3 秒节奏放松秒数，3"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["2 组"].isSelected)
+    tapWhenHittable(app.buttons["不设目标"], in: app)
+  }
+
   func testTrainingStopControlsStayVisibleAndSaveTheRecord() {
     let app = launchApp()
     waitForHome(in: app)
@@ -55,94 +243,107 @@ final class GangGangGoUITests: XCTestCase {
     tapWhenHittable(firstPlan, in: app)
     let confirm = app.buttons["已了解，开始准备"]
     if confirm.waitForExistence(timeout: 3) { tapWhenHittable(confirm, in: app) }
-    tapWhenHittable(app.buttons["因不适停止"], in: app)
+    let stop = app.buttons["因不适停止"]
+    XCTAssertTrue(stop.waitForExistence(timeout: 8) && stop.isHittable, app.debugDescription)
+    XCTAssertTrue(app.buttons["结束并记录"].isHittable)
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(app.staticTexts["已暂停，请充分放松"].waitForExistence(timeout: 8))
+    tapWhenHittable(app.buttons["继续"], in: app)
+    XCTAssertTrue(app.buttons["暂停"].waitForExistence(timeout: 5))
+    stop.tap()
     XCTAssertTrue(app.staticTexts["已因不适停止练习"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["无不适，保存"].exists)
     tapWhenHittable(app.buttons["保留不适反馈并保存"], in: app)
-    XCTAssertTrue(app.staticTexts["记录已保存"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["记录已保存"].waitForExistence(timeout: 10), app.debugDescription)
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "再次练习前咨询")).firstMatch.exists)
     tapWhenHittable(app.buttons["查看安全与就医说明"], in: app)
     XCTAssertTrue(app.staticTexts["立即寻求急诊帮助"].waitForExistence(timeout: 8))
+    tapBack(in: app)
+    tapWhenHittable(app.buttons["回到首页"], in: app)
+    waitForHome(in: app)
   }
 
-  func testMockUsersCanJoinTeamWithoutLeakingAccountCache() {
+  func testFriendInviteAndAccountIsolationAcrossRelaunch() throws {
     let app = launchApp()
     waitForHome(in: app)
 
-    let waterCheckIn = app.buttons.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "饮水，")
+    signIn("A", in: app)
+    tapWhenHittable(tabButton("tab-home", in: app), in: app)
+    let emptyWater = app.buttons["饮水，未记录"]
+    XCTAssertTrue(emptyWater.waitForExistence(timeout: 10), app.debugDescription)
+    tapWhenHittable(emptyWater, in: app)
+    let recordedWater = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "饮水，已记录")
     ).firstMatch
-    XCTAssertTrue(waterCheckIn.waitForExistence(timeout: 10))
-    let previousWaterState = waterCheckIn.label
-    tapWhenHittable(waterCheckIn, in: app)
-    waitForLabelChange(of: waterCheckIn, from: previousWaterState)
-    let persistedWaterState = waterCheckIn.label
-    for _ in 0..<6 {
-      app.swipeDown()
-    }
+    XCTAssertTrue(recordedWater.waitForExistence(timeout: 10), app.debugDescription)
+    let waterLabelForA = recordedWater.label
 
-    tapWhenHittable(tabButton("tab-me", in: app), in: app)
-    XCTAssertTrue(app.staticTexts["我的"].waitForExistence(timeout: 10))
-
-    tapWhenHittable(app.buttons["A"], in: app)
-    XCTAssertTrue(app.staticTexts["模拟搭子 A"].waitForExistence(timeout: 15))
-    XCTAssertTrue(app.staticTexts["云端同步已连接"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.staticTexts["小提督 Pro"].exists)
-
-    tapWhenHittable(tabButton("tab-team", in: app), in: app)
-    XCTAssertTrue(app.staticTexts["还没有监督搭子"].waitForExistence(timeout: 10))
-    tapWhenHittable(app.buttons["创建小队"], in: app)
-    XCTAssertTrue(app.staticTexts["小提督小队"].waitForExistence(timeout: 15))
-    XCTAssertTrue(app.staticTexts["1/4"].waitForExistence(timeout: 10))
-
-    tapWhenHittable(app.buttons["邀请搭子"].firstMatch, in: app)
-    XCTAssertTrue(app.staticTexts["邀请卡已准备好"].waitForExistence(timeout: 15))
-
+    tapWhenHittable(tabButton("tab-friends", in: app), in: app)
+    XCTAssertTrue(app.staticTexts["0/20 位好友"].waitForExistence(timeout: 10), app.debugDescription)
+    tapWhenHittable(app.buttons["添加好友"].firstMatch, in: app)
+    XCTAssertTrue(app.staticTexts["好友邀请已准备好"].waitForExistence(timeout: 15), app.debugDescription)
     let inviteLink = app.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "xiaotidu://team/join/")
+      NSPredicate(format: "label BEGINSWITH %@", "xiaotidu://friend/join/")
     ).firstMatch
     XCTAssertTrue(inviteLink.waitForExistence(timeout: 10), app.debugDescription)
-    let inviteURL = inviteLink.label
-    XCTAssertTrue(inviteURL.hasPrefix("xiaotidu://team/join/"))
-
+    let inviteURL = try XCTUnwrap(URL(string: inviteLink.label))
     tapWhenHittable(app.buttons["复制链接"], in: app)
-    XCTAssertTrue(app.staticTexts["链接已复制，可以发给搭子了。"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["邀请链接已复制。"].waitForExistence(timeout: 5))
+    tapWhenHittable(app.buttons["返回"], in: app)
 
-    app.buttons["返回"].tap()
-    XCTAssertTrue(app.staticTexts["小提督小队"].waitForExistence(timeout: 10))
-    tapWhenHittable(tabButton("tab-me", in: app), in: app)
-    XCTAssertTrue(app.staticTexts["模拟搭子 A"].waitForExistence(timeout: 10))
-
-    tapWhenHittable(app.buttons["B"], in: app)
-    XCTAssertTrue(app.staticTexts["模拟搭子 B"].waitForExistence(timeout: 15))
-    XCTAssertFalse(app.staticTexts["模拟搭子 A"].exists)
+    signIn("B", in: app, previousAccount: "A")
+    tapWhenHittable(tabButton("tab-home", in: app), in: app)
+    XCTAssertTrue(emptyWater.waitForExistence(timeout: 10), "B must not see A's water record.")
+    tapWhenHittable(tabButton("tab-friends", in: app), in: app)
+    XCTAssertTrue(app.staticTexts["0/20 位好友"].waitForExistence(timeout: 10), app.debugDescription)
 
     openDeepLink(inviteURL, returningTo: app)
-    XCTAssertTrue(app.staticTexts["确认加入小队"].waitForExistence(timeout: 15), app.debugDescription)
-    tapWhenHittable(app.buttons["加入小队"], in: app)
-    XCTAssertTrue(app.staticTexts["小提督小队"].waitForExistence(timeout: 15))
-    XCTAssertTrue(app.staticTexts["2/4"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["确认好友邀请"].waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(app.staticTexts["模拟用户 A"].waitForExistence(timeout: 10), app.debugDescription)
+    tapWhenHittable(app.buttons["确认添加好友"], in: app)
+    assertOnlyFriend("A", in: app)
 
     app.terminate()
-    let relaunchedApp = launchApp()
-    waitForHome(in: relaunchedApp)
-    let restoredWaterCheckIn = relaunchedApp.buttons.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "饮水，")
-    ).firstMatch
-    XCTAssertTrue(restoredWaterCheckIn.waitForExistence(timeout: 10))
-    XCTAssertEqual(restoredWaterCheckIn.label, persistedWaterState)
-    tapWhenHittable(tabButton("tab-me", in: relaunchedApp), in: relaunchedApp)
-    XCTAssertTrue(relaunchedApp.staticTexts["模拟搭子 B"].waitForExistence(timeout: 10))
+    let relaunched = launchApp()
+    waitForHome(in: relaunched)
+    XCTAssertTrue(relaunched.buttons["饮水，未记录"].waitForExistence(timeout: 10))
+    tapWhenHittable(tabButton("tab-me", in: relaunched), in: relaunched)
+    XCTAssertTrue(relaunched.staticTexts["模拟用户 B"].waitForExistence(timeout: 10))
+    XCTAssertFalse(relaunched.staticTexts["模拟用户 A"].exists)
+    tapWhenHittable(tabButton("tab-friends", in: relaunched), in: relaunched)
+    assertOnlyFriend("A", in: relaunched)
 
-    tapWhenHittable(relaunchedApp.buttons["A"], in: relaunchedApp)
-    XCTAssertTrue(relaunchedApp.staticTexts["模拟搭子 A"].waitForExistence(timeout: 15))
-    XCTAssertFalse(relaunchedApp.staticTexts["模拟搭子 B"].exists)
-    tapWhenHittable(tabButton("tab-team", in: relaunchedApp), in: relaunchedApp)
-    XCTAssertTrue(relaunchedApp.staticTexts["2/4"].waitForExistence(timeout: 15))
-    let buddyCard = relaunchedApp.buttons.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "模拟搭子 B，")
+    signIn("A", in: relaunched, previousAccount: "B")
+    tapWhenHittable(tabButton("tab-home", in: relaunched), in: relaunched)
+    XCTAssertTrue(relaunched.buttons[waterLabelForA].waitForExistence(timeout: 10))
+    tapWhenHittable(tabButton("tab-friends", in: relaunched), in: relaunched)
+    assertOnlyFriend("B", in: relaunched)
+  }
+
+  private func signIn(_ account: String, in app: XCUIApplication, previousAccount: String? = nil) {
+    tapWhenHittable(tabButton("tab-me", in: app), in: app)
+    tapWhenHittable(app.buttons[account], in: app)
+    XCTAssertTrue(app.staticTexts["登录与同步"].waitForExistence(timeout: 10), app.debugDescription)
+    if previousAccount == nil {
+      tapWhenHittable(app.buttons["查看每项同步的内容"], in: app)
+      let toiletFields = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "蹲会儿 · ")).firstMatch
+      XCTAssertTrue(toiletFields.waitForExistence(timeout: 5))
+      tapWhenHittable(app.buttons["收起同步明细"], in: app)
+    }
+    tapWhenHittable(app.buttons["使用开发账号登录并同步"], in: app)
+    XCTAssertTrue(app.staticTexts["模拟用户 " + account].waitForExistence(timeout: 15), app.debugDescription)
+    if let previousAccount {
+      XCTAssertFalse(app.staticTexts["模拟用户 " + previousAccount].exists)
+    }
+  }
+
+  private func assertOnlyFriend(_ account: String, in app: XCUIApplication) {
+    XCTAssertTrue(app.staticTexts["1/20 位好友"].waitForExistence(timeout: 15), app.debugDescription)
+    let row = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "模拟用户 " + account + "，")
     ).firstMatch
-    XCTAssertTrue(buddyCard.waitForExistence(timeout: 10), relaunchedApp.debugDescription)
+    XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
   }
 
   private func launchApp() -> XCUIApplication {
@@ -159,24 +360,20 @@ final class GangGangGoUITests: XCTestCase {
     )
   }
 
-  private func tabButton(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
-    app.buttons[identifier]
+  private func tapBack(in app: XCUIApplication) {
+    tapWhenHittable(app.buttons["返回"], in: app)
   }
 
-  private func waitForLabelChange(
-    of element: XCUIElement,
-    from previousLabel: String,
-    file: StaticString = #filePath,
-    line: UInt = #line
-  ) {
-    for _ in 0..<20 {
-      if element.label != previousLabel {
-        return
-      }
-      Thread.sleep(forTimeInterval: 0.25)
+  private func declineNotificationPromptIfShown() {
+    let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    if alert.waitForExistence(timeout: 3) {
+      let decline = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow", "不允许"])).firstMatch
+      if decline.exists { decline.tap() }
     }
+  }
 
-    XCTFail("Element label did not change from \(previousLabel).", file: file, line: line)
+  private func tabButton(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+    app.buttons[identifier]
   }
 
   private func tapWhenHittable(
@@ -188,21 +385,31 @@ final class GangGangGoUITests: XCTestCase {
     XCTAssertTrue(element.waitForExistence(timeout: 10), file: file, line: line)
 
     for _ in 0..<6 where !element.isHittable {
-      app.swipeUp()
+      if element.frame.midY < app.frame.midY {
+        app.swipeDown()
+      } else {
+        app.swipeUp()
+      }
     }
 
     XCTAssertTrue(element.isHittable, element.debugDescription, file: file, line: line)
     element.tap()
   }
 
-  private func openDeepLink(_ url: String, returningTo app: XCUIApplication) {
+  private func openDeepLink(_ url: URL, returningTo app: XCUIApplication) {
+    if #available(iOS 16.4, *) {
+      XCUIDevice.shared.system.open(url)
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+      return
+    }
+
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     safari.launch()
 
     let addressField = safari.textFields.firstMatch
     XCTAssertTrue(addressField.waitForExistence(timeout: 10), safari.debugDescription)
     addressField.tap()
-    addressField.typeText(url)
+    addressField.typeText(url.absoluteString)
     addressField.typeText("\n")
 
     let localizedOpenButton = safari.buttons["打开"]

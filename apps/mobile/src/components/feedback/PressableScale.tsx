@@ -8,6 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useAppTheme } from '../../theme/themeProvider';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -33,11 +34,16 @@ export function PressableScale({
   scaleTo = 0.98,
   style,
 }: PressableScaleProps) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const { reduceMotion } = useAppTheme();
+  const press = useRef(new Animated.Value(0)).current;
 
   function animate(toValue: number) {
-    Animated.spring(scale, {
-      friction: 7,
+    if (reduceMotion) {
+      press.setValue(toValue);
+      return;
+    }
+    Animated.spring(press, {
+      friction: 9,
       tension: 180,
       toValue,
       useNativeDriver: true,
@@ -49,12 +55,17 @@ export function PressableScale({
       accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole}
-      accessibilityState={accessibilityState}
+      accessibilityState={{ ...accessibilityState, disabled: disabled || accessibilityState?.disabled }}
       disabled={disabled}
       onPress={onPress}
-      onPressIn={() => animate(scaleTo)}
-      onPressOut={() => animate(1)}
-      style={[style, { transform: [{ scale }] }]}
+      onPressIn={() => animate(1)}
+      onPressOut={() => animate(0)}
+      style={[
+        style,
+        reduceMotion
+          ? { opacity: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.8] }) }
+          : { transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, scaleTo] }) }] },
+      ]}
     >
       {children}
     </AnimatedPressable>

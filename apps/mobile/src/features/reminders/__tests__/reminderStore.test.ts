@@ -1,11 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { defaultReminderSettings } from '../reminderLogic';
+import { nextQuietRange, shiftQuietRange } from '../reminderPresentation';
 import { useReminderStore } from '../reminderStore';
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   write: vi.fn(),
   permission: vi.fn(),
+  request: vi.fn(),
   cancel: vi.fn(),
   sync: vi.fn(),
 }));
@@ -16,7 +18,7 @@ vi.mock('../../../storage/repositories/reminderRepository', () => ({
 vi.mock('../notificationService', () => ({
   cancelReminderNotifications: mocks.cancel,
   getReminderPermissionState: mocks.permission,
-  requestReminderPermission: mocks.permission,
+  requestReminderPermission: mocks.request,
   syncReminderNotifications: mocks.sync,
 }));
 beforeEach(() => {
@@ -30,9 +32,50 @@ beforeEach(() => {
     isHydrating: false,
     isSyncing: false,
     error: null,
+    retrySave: null,
     scheduledCount: 0,
     nextReminderAt: null,
   });
+});
+
+it('applies rapid quiet-time changes to the last saved value, including while preferences are loading', async () => {
+  const store = useReminderStore.getState();
+  const move = () =>
+    store.updateSettings(({ quietHoursRanges }) => ({
+      quietHoursRanges: shiftQuietRange(quietHoursRanges, 'night', 'start', 15)!,
+    }));
+  await Promise.all([move(), move(), move()]);
+  expect(useReminderStore.getState().settings.quietHoursRanges[0].start).toBe('23:15');
+  await store.updateSettings(() => null);
+  expect(useReminderStore.getState().scheduledCount).toBe(11);
+  expect(mocks.write).toHaveBeenCalledTimes(3);
+  const add = () =>
+    store.updateSettings(({ quietHoursRanges }) => {
+      const range = nextQuietRange(quietHoursRanges, 'custom');
+      return range ? { quietHoursRanges: [...quietHoursRanges, range] } : null;
+    });
+  await Promise.all([add(), add(), add(), add()]);
+  const ranges = useReminderStore.getState().settings.quietHoursRanges;
+  expect(new Set(ranges.map((range) => range.id)).size).toBe(4);
+  expect(ranges.map((range) => range.start)).toEqual(['19:00', '20:00', '21:00', '23:15']);
+});
+
+it('retries the unsaved change and only asks for permission after it is saved', async () => {
+  mocks.write.mockRejectedValueOnce(new Error('disk full'));
+  mocks.permission.mockResolvedValue('unknown');
+  mocks.request.mockResolvedValue('granted');
+  await useReminderStore.getState().updateSettings({ kegelEnabled: true }, true);
+  expect(mocks.request).not.toHaveBeenCalled();
+  await useReminderStore.getState().syncSchedule();
+  await useReminderStore.getState().retrySave!();
+  expect(mocks.request).toHaveBeenCalledOnce();
+  expect(mocks.sync).toHaveBeenCalledOnce();
+  expect(useReminderStore.getState().settings.kegelEnabled).toBe(true);
+  expect(useReminderStore.getState().retrySave).toBeNull();
+  mocks.permission.mockResolvedValue('blocked');
+  await useReminderStore.getState().requestPermissionAndSync();
+  expect(mocks.request).toHaveBeenCalledOnce();
+  expect(useReminderStore.getState().permissionStatus).toBe('blocked');
 });
 it('serializes quick enable/disable and setting writes so the last plan wins', async () => {
   let release!: () => void;

@@ -11,6 +11,7 @@ import {
 } from './notificationService';
 import { type NotificationPermissionState, type ReminderSettings, type ReminderSettingsPatch } from './reminderTypes';
 
+type SettingsUpdate = ReminderSettingsPatch | ((settings: ReminderSettings) => ReminderSettingsPatch | null);
 type ReminderState = ReminderSchedule & {
   error: string | null;
   hasHydrated: boolean;
@@ -21,7 +22,8 @@ type ReminderState = ReminderSchedule & {
   requestPermissionAndSync: () => Promise<void>;
   settings: ReminderSettings;
   syncSchedule: () => Promise<void>;
-  updateSettings: (patch: ReminderSettingsPatch) => Promise<void>;
+  retrySave: (() => Promise<void>) | null;
+  updateSettings: (update: SettingsUpdate, askPermission?: boolean) => Promise<void>;
 };
 
 const emptySchedule: ReminderSchedule = { scheduledCount: 0, nextReminderAt: null };
@@ -30,13 +32,12 @@ let queue: Promise<void> = Promise.resolve();
 let pending = 0;
 
 export const useReminderStore = create<ReminderState>((set, get) => {
-  function enqueue(action: () => Promise<void>) {
+  function enqueue(action: () => Promise<void | false>) {
     pending += 1;
     set({ isSyncing: true });
     queue = queue.then(async () => {
-      set({ error: null, ...emptySchedule });
       try {
-        await action();
+        if ((await action()) !== false) set({ error: null });
       } catch (error) {
         set({ error: error instanceof Error ? error.message : '提醒更新失败，请重试。', ...emptySchedule });
       } finally {
@@ -47,8 +48,11 @@ export const useReminderStore = create<ReminderState>((set, get) => {
     return queue;
   }
 
-  async function sync(permissionStatus?: NotificationPermissionState) {
-    const permission = permissionStatus ?? (await getReminderPermissionState());
+  async function sync(askPermission = false) {
+    let permission = await getReminderPermissionState();
+    if (askPermission && (permission === 'unknown' || permission === 'denied')) {
+      permission = await requestReminderPermission();
+    }
     set({ permissionStatus: permission });
     if (permission !== 'granted') {
       await cancelReminderNotifications();
@@ -75,6 +79,7 @@ export const useReminderStore = create<ReminderState>((set, get) => {
     isHydrating: false,
     isSyncing: false,
     permissionStatus: 'unknown',
+    retrySave: null,
     settings: defaultReminderSettings,
     hydrate: () =>
       enqueue(async () => {
@@ -84,24 +89,31 @@ export const useReminderStore = create<ReminderState>((set, get) => {
     requestPermissionAndSync: () =>
       enqueue(async () => {
         await loadSettings();
-        await sync(await requestReminderPermission());
+        await sync(true);
       }),
     syncSchedule: () =>
       enqueue(async () => {
         await loadSettings();
         await sync();
       }),
-    updateSettings: (patch) =>
+    updateSettings: (update, askPermission = false) =>
       enqueue(async () => {
         await loadSettings();
+        const patch = typeof update === 'function' ? update(get().settings) : update;
+        if (!patch) return false;
         const settings = normalizeReminderSettings({
           ...get().settings,
           ...patch,
           updatedAt: new Date().toISOString(),
         });
-        await upsertReminderSettings(settings);
-        set({ settings });
-        await sync();
+        try {
+          await upsertReminderSettings(settings);
+        } catch (error) {
+          set({ retrySave: () => get().updateSettings(update, askPermission) });
+          throw error;
+        }
+        set({ settings, retrySave: null });
+        await sync(askPermission);
       }),
   };
 });

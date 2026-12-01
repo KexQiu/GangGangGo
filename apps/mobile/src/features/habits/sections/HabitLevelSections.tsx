@@ -1,7 +1,6 @@
 import type { AppIconProps } from '../../../components/icons/iconTypes';
-import * as Haptics from 'expo-haptics';
 import { Check, Circle, CircleCheck, CircleMinus, Frown, Meh, Smile } from 'lucide-react-native';
-import { type ComponentType, useEffect, useRef, useState } from 'react';
+import { type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, Text, type TextStyle, View } from 'react-native';
 
 import { getHabitLevelStandard, habitStandards } from '../habitStandards';
@@ -35,101 +34,72 @@ function createHabitLevelOptions(key: HabitKey): HabitLevelOption[] {
 
 type HabitLevelSliderProps = {
   habitKey: HabitKey;
-  level: HabitLevel;
+  level: HabitLevel | null;
   onChange: (level: HabitLevel) => void;
   options: HabitLevelOption[];
   title: string;
 };
 
 export function HabitLevelSlider({ habitKey, level, onChange, options, title }: HabitLevelSliderProps) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const styles = createStyles(colors);
   const [trackWidth, setTrackWidth] = useState(0);
-  const position = useRef(new Animated.Value(levelOrder.indexOf(level))).current;
-  const activeIndexRef = useRef(levelOrder.indexOf(level));
-  const trackWidthRef = useRef(trackWidth);
+  const index = level ? levelOrder.indexOf(level) : 0;
+  const position = useRef(new Animated.Value(index)).current;
   const segmentWidth = trackWidth > 0 ? trackWidth / levelOrder.length : 0;
-  const activeOption = options.find((option) => option.level === level) ?? options[1];
-  const activeTone = getLevelTone(colors, level, habitKey);
+  const activeTone = level ? getLevelTone(colors, level, habitKey) : null;
   const horizontalPadding = 4;
   const thumbWidth = segmentWidth > 0 ? Math.max(segmentWidth - horizontalPadding * 2, 0) : 0;
   const maxTranslateX = trackWidth > 0 ? trackWidth - horizontalPadding * 2 - thumbWidth : 0;
 
-  trackWidthRef.current = trackWidth;
+  const latest = useRef({ index, level, onChange, segmentWidth });
+  latest.current = { index, level, onChange, segmentWidth };
 
   useEffect(() => {
-    const nextIndex = levelOrder.indexOf(level);
-    activeIndexRef.current = nextIndex;
-    Animated.spring(position, {
+    if (reduceMotion) {
+      position.setValue(index);
+      return;
+    }
+    const animation = Animated.spring(position, {
       friction: 8,
       tension: 160,
-      toValue: nextIndex,
+      toValue: index,
       useNativeDriver: true,
-    }).start();
-  }, [level, position]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [index, position, reduceMotion]);
 
-  function commitLevel(nextLevel: HabitLevel) {
-    activeIndexRef.current = levelOrder.indexOf(nextLevel);
-    void Haptics.selectionAsync();
-    onChange(nextLevel);
-  }
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dx) > 4,
+  const panResponder = useMemo(() => {
+    let startIndex = 0;
+    const draggedIndex = (dx: number) =>
+      clamp(startIndex + dx / Math.max(1, latest.current.segmentWidth), 0, levelOrder.length - 1);
+    const restoreSelection = () => position.setValue(latest.current.index);
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, { dx, dy }) =>
+        latest.current.level !== null && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy),
       onPanResponderGrant: () => {
-        position.stopAnimation((value) => {
-          activeIndexRef.current = Math.round(value);
-        });
+        startIndex = latest.current.index;
+        position.stopAnimation();
       },
-      onPanResponderMove: (_, gestureState) => {
-        const currentSegmentWidth = trackWidthRef.current / levelOrder.length;
-
-        if (currentSegmentWidth <= 0) {
-          return;
-        }
-
-        const nextValue = clamp(
-          activeIndexRef.current + gestureState.dx / currentSegmentWidth,
-          0,
-          levelOrder.length - 1,
-        );
-        position.setValue(nextValue);
+      onPanResponderMove: (_, { dx }) => position.setValue(draggedIndex(dx)),
+      onPanResponderRelease: (_, { dx }) => {
+        const next = levelOrder[Math.round(draggedIndex(dx))];
+        restoreSelection();
+        if (next !== latest.current.level) latest.current.onChange(next);
       },
-      onPanResponderRelease: (_, gestureState) => {
-        const currentSegmentWidth = trackWidthRef.current / levelOrder.length;
-
-        if (currentSegmentWidth <= 0) {
-          return;
-        }
-
-        const nextIndex = Math.round(
-          clamp(activeIndexRef.current + gestureState.dx / currentSegmentWidth, 0, levelOrder.length - 1),
-        );
-        commitLevel(levelOrder[nextIndex]);
-      },
-      onPanResponderTerminate: () => {
-        Animated.spring(position, {
-          friction: 8,
-          tension: 160,
-          toValue: activeIndexRef.current,
-          useNativeDriver: true,
-        }).start();
-      },
-      onStartShouldSetPanResponder: () => false,
-    }),
-  ).current;
+      onPanResponderTerminate: restoreSelection,
+    });
+  }, [position]);
 
   return (
     <View>
       <View
-        accessibilityLabel={`${title}状态滑块，当前${activeOption.label}`}
-        accessibilityRole="adjustable"
         style={styles.sliderTrack}
         onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
         {...panResponder.panHandlers}
       >
-        {trackWidth > 0 ? (
+        {trackWidth > 0 && activeTone ? (
           <Animated.View
             style={[
               styles.sliderThumb,
@@ -161,7 +131,9 @@ export function HabitLevelSlider({ habitKey, level, onChange, options, title }: 
               accessibilityRole="button"
               accessibilityState={{ selected }}
               key={option.level}
-              onPress={() => commitLevel(option.level)}
+              onPress={() => {
+                if (!selected) onChange(option.level);
+              }}
               style={styles.sliderStep}
             >
               <OptionIcon color={selected ? tone.color : colors.textSubtle} size={15} strokeWidth={2.5} />
@@ -202,21 +174,27 @@ type AnimatedLevelIconProps = {
 };
 
 export function AnimatedLevelIcon({ habitKey, label, level }: AnimatedLevelIconProps) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const styles = createStyles(colors);
   const progress = useRef(new Animated.Value(1)).current;
   const tone = getLevelTone(colors, level, habitKey);
   const Icon = habitKey === 'bowel' ? levelIcons[level] : Check;
 
   useEffect(() => {
-    progress.setValue(0.72);
-    Animated.spring(progress, {
+    if (reduceMotion) {
+      progress.setValue(1);
+      return;
+    }
+    progress.setValue(0.85);
+    const animation = Animated.spring(progress, {
       friction: 6,
       tension: 180,
       toValue: 1,
       useNativeDriver: true,
-    }).start();
-  }, [level, progress]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [level, progress, reduceMotion]);
 
   return (
     <Animated.View

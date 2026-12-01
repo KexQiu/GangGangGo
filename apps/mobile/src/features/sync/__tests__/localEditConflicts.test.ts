@@ -538,6 +538,26 @@ it('keeps training preferences per profile, defaults target off, and syncs local
   );
 });
 
+it('shares an in-flight preference read and applies quick preset edits to the saved plan', async () => {
+  const store = useTrainingPreferencesStore.getState();
+  store.reset();
+  const first = store.hydrate();
+  expect(store.hydrate()).toBe(first);
+  await first;
+  const increaseRest = () =>
+    store.update(({ presets }) => ({
+      presets: { ...presets, beginner: { ...presets.beginner, relaxSeconds: presets.beginner.relaxSeconds + 1 } },
+    }));
+  await Promise.all([increaseRest(), store.update({ dailyTarget: 2 }), increaseRest()]);
+  expect(useTrainingPreferencesStore.getState().preferences).toMatchObject({
+    dailyTarget: 2,
+    presets: { beginner: { relaxSeconds: 5 } },
+  });
+  store.reset();
+  await store.hydrate();
+  expect(useTrainingPreferencesStore.getState().preferences.presets.beginner.relaxSeconds).toBe(5);
+});
+
 it('rolls back preferences and their outbox together when persistence fails', async () => {
   failOnce('INSERT INTO data_sync_outbox');
   await expect(useTrainingPreferencesStore.getState().update({ dailyTarget: 2 })).rejects.toThrow('disk full');

@@ -16,6 +16,7 @@ import { getTrainingPreset } from '../training/presets';
 import type { DailyDataDetails } from './dailyData';
 import {
   buildDataTrendModel,
+  formatRecordedDuration,
   formatTrendAxisValue,
   formatTrendShortDate,
   formatTrendValue,
@@ -72,6 +73,7 @@ export function TodayDataOverview({
 }
 
 function Metric({ label, onPress, value }: { label: string; onPress: () => void; value: string }) {
+  const { width, fontScale } = useWindowDimensions();
   const { colors } = useAppTheme();
   const styles = createDataStyles(colors);
   return (
@@ -80,7 +82,11 @@ function Metric({ label, onPress, value }: { label: string; onPress: () => void;
       accessibilityLabel={`${label}，${value}`}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.metric, pressed ? styles.metricPressed : null]}
+      style={({ pressed }) => [
+        styles.metric,
+        width / fontScale < 280 && styles.wideMetric,
+        pressed && styles.metricPressed,
+      ]}
     >
       <Text style={styles.metricValue}>{value}</Text>
       <Text style={styles.metricLabel}>{label}</Text>
@@ -114,6 +120,7 @@ export function DataTrendChart({
   const chartPageXRef = useRef(0);
   const widthRef = useRef(1);
   const selectedRef = useRef(selected);
+  const gestureStartIndex = useRef(selected);
   selectedRef.current = selected;
   const model = useMemo(() => buildDataTrendModel(summaries, range, category), [category, range, summaries]);
   const selectedIndex = Math.max(0, Math.min(selected, model.points.length - 1));
@@ -143,6 +150,7 @@ export function DataTrendChart({
         onMoveShouldSetPanResponderCapture: (_, gestureState) =>
           shouldCaptureTrendGesture(gestureState.dx, gestureState.dy),
         onPanResponderGrant: (_, gestureState) => {
+          gestureStartIndex.current = selectedRef.current;
           onGestureActiveChange(true);
           updateSelection(gestureState.moveX - chartPageXRef.current);
         },
@@ -151,9 +159,10 @@ export function DataTrendChart({
           onGestureActiveChange(false);
           updateSelection(gestureState.moveX - chartPageXRef.current, true);
         },
-        onPanResponderTerminate: (_, gestureState) => {
+        onPanResponderTerminate: () => {
           onGestureActiveChange(false);
-          updateSelection(gestureState.moveX - chartPageXRef.current, true);
+          selectedRef.current = gestureStartIndex.current;
+          setSelected(gestureStartIndex.current);
         },
         onPanResponderTerminationRequest: () => true,
         onShouldBlockNativeResponder: () => false,
@@ -213,6 +222,7 @@ export function DataTrendChart({
         {selectedSummary ? (
           <Pressable
             accessibilityLabel={`查看 ${formatFullDate(selectedSummary.date)} 的详情`}
+            accessibilityRole="button"
             hitSlop={8}
             onPress={() => onOpenDate(selectedSummary.date)}
             style={styles.chartDetailAction}
@@ -452,18 +462,17 @@ export function DailyDataDetailModal({
       contentContainerStyle={styles.modalContent}
       maxHeight="82%"
       onClose={onClose}
-      subtitle={section ? `${detailSectionLabels[section]} · 今日详情` : '训练、小账本与蹲会儿明细'}
+      subtitle={section ? `${detailSectionLabels[section]} · 当天记录` : '训练、小账本与蹲会儿明细'}
       title={formatFullDate(displayedDate)}
       visible={Boolean(date)}
     >
       {date ? (
         <>
-          {loading ? <Text style={styles.emptyText}>{details ? '正在更新当天记录…' : '正在读取当天记录…'}</Text> : null}
+          {loading && !details ? <Text style={styles.emptyText}>正在读取当天记录…</Text> : null}
           {error ? (
             <View style={styles.modalLoading}>
               <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>
-                当天记录读取失败：{error}
-                {details ? ' 当前保留上次读取的数据。' : ''}
+                {details ? '这次没能更新，先显示上次读到的记录。' : '没能读到这天的记录，可以再试一次。'}
               </Text>
               <AppButton variant="secondary" onPress={onRetry}>
                 重新读取
@@ -541,19 +550,20 @@ function ToiletDetails({
 }
 
 function DetailSummaryMetric({ color, label, value }: { color: string; label: string; value: string }) {
+  const { width, fontScale } = useWindowDimensions();
   const { colors } = useAppTheme();
   const styles = createDataStyles(colors);
   return (
-    <View style={styles.detailSummaryMetric}>
+    <View
+      accessible
+      accessibilityLabel={`${label}，${value}`}
+      style={[styles.detailSummaryMetric, width / fontScale < 280 && styles.wideMetric]}
+    >
       <View style={styles.detailSummaryLabelRow}>
         <View style={[styles.detailSummaryDot, { backgroundColor: color }]} />
-        <Text numberOfLines={1} style={styles.detailSummaryLabel}>
-          {label}
-        </Text>
+        <Text style={styles.detailSummaryLabel}>{label}</Text>
       </View>
-      <Text numberOfLines={1} style={styles.detailSummaryValue}>
-        {value}
-      </Text>
+      <Text style={styles.detailSummaryValue}>{value}</Text>
     </View>
   );
 }
@@ -603,7 +613,7 @@ function TrainingDetails({ details }: { details: DailyDataDetails }) {
               </View>
             </View>
             <Text style={styles.trainingSessionMeta}>
-              {session.completedRepetitions} 次 · {formatDuration(session.durationSeconds)}
+              {session.completedRepetitions} 次 · {formatRecordedDuration(session.durationSeconds)}
             </Text>
             <Text style={styles.trainingDiscomfort}>
               {formatTrainingEndReason(session.endReason)} ·{' '}
@@ -644,7 +654,7 @@ function ToiletDetailCard({
     <>
       <View style={styles.sessionHeader}>
         <Text style={styles.sessionTime}>{formatTime(session.endedAt)}</Text>
-        <Text style={styles.sessionDuration}>{formatDuration(session.durationSeconds)}</Text>
+        <Text style={styles.sessionDuration}>{formatRecordedDuration(session.durationSeconds)}</Text>
       </View>
       <Text style={styles.sessionToggle}>
         {expanded ? '收起排便详情' : labels.length > 0 ? '展开排便详情' : '未填写排便详情'}
@@ -704,11 +714,6 @@ function emptyTrendMessage(category: TrendCategory) {
 }
 function feelingLabel(value: ToiletSession['feeling']) {
   return { difficult: '困难', normal: '一般', smooth: '顺畅' }[value];
-}
-function formatDuration(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  const remaining = seconds % 60;
-  return remaining > 0 ? `${minutes} 分 ${remaining} 秒` : `${minutes} 分钟`;
 }
 function formatTime(value: string) {
   const date = new Date(value);

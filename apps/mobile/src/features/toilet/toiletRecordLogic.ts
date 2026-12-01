@@ -79,6 +79,23 @@ export function createToiletRecordDraft(session: ToiletSession): ToiletRecordDra
   };
 }
 
+export function sameToiletRecordFields(left: ToiletRecordDraft, right: ToiletRecordDraft): boolean {
+  const leftSignals = left.signals ?? [];
+  const rightSignals = right.signals ?? [];
+  return (
+    left.durationSeconds === right.durationSeconds &&
+    left.feeling === right.feeling &&
+    left.discomfort === right.discomfort &&
+    left.bleeding === right.bleeding &&
+    (left.stoolColor ?? null) === (right.stoolColor ?? null) &&
+    (left.stoolShape ?? null) === (right.stoolShape ?? null) &&
+    leftSignals.length === rightSignals.length &&
+    leftSignals.every(
+      (signal, index) => signal.id === rightSignals[index].id && signal.label === rightSignals[index].label,
+    )
+  );
+}
+
 export function getToiletStoolShapeLabel(value: ToiletStoolShape | null | undefined): string | null {
   return toiletStoolShapeOptions.find((option) => option.value === value)?.label ?? null;
 }

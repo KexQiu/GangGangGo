@@ -329,7 +329,7 @@ async function applyRemoteChange(
 }
 
 async function reloadLocalStores() {
-  await useTrainingPreferencesStore.getState().hydrate();
+  await useTrainingPreferencesStore.getState().hydrate(true);
   useTrainingStore.getState().reset();
   useToiletStore.getState().reset();
   useHabitStore.getState().reset();

@@ -15,7 +15,7 @@ type AppTopBarProps = {
 
 export function AppTopBar({ fallbackHref, onBackPress, right, title, variant = 'back' }: AppTopBarProps) {
   const router = useRouter();
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const styles = createStyles(colors);
   const Icon = variant === 'close' ? X : ChevronLeft;
 
@@ -39,7 +39,11 @@ export function AppTopBar({ fallbackHref, onBackPress, right, title, variant = '
         accessibilityRole="button"
         accessibilityLabel={variant === 'close' ? '关闭' : '返回'}
         onPress={handleBackPress}
-        style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.backButton,
+          pressed && styles.pressed,
+          pressed && !reduceMotion && styles.scaled,
+        ]}
       >
         <Icon color={colors.text} size={24} strokeWidth={2} />
       </Pressable>
@@ -75,6 +79,8 @@ function createStyles(colors: ThemeColors) {
     },
     pressed: {
       opacity: 0.78,
+    },
+    scaled: {
       transform: [{ scale: 0.98 }],
     },
     title: {

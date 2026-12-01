@@ -12,7 +12,6 @@ import { routes } from '../../../navigation/routes';
 import { useAppTheme } from '../../../theme/themeProvider';
 import { useToiletTimerScreen } from '../hooks/useToiletTimerScreen';
 import { formatToiletDuration } from '../toiletLogic';
-import type { ToiletTimerStage } from '../toiletTypes';
 import { PendingToiletRecords } from '../components/PendingToiletRecords';
 
 export default function ToiletScreen() {
@@ -25,9 +24,25 @@ export default function ToiletScreen() {
         params: { draftId },
       });
     },
-    onDiscard: () => router.replace(routes.home),
+    onDiscard: () => router.dismissTo(routes.home),
   });
   const styles = createStyles(colors, timer.stage);
+
+  if (timer.otherTimer) {
+    return (
+      <Screen>
+        <AppTopBar fallbackHref={routes.home} title="蹲会儿" />
+        <PageHeader
+          title="还有一次计时没结束"
+          subtitle="这次计时是在另一份资料下开始的。切回当时的账号可以接着记，也可以放弃这次计时。"
+        />
+        <AppButton onPress={() => router.navigate(routes.me)}>去我的账号</AppButton>
+        <AppButton variant="secondary" onPress={timer.confirmDiscardTimer}>
+          放弃这次计时
+        </AppButton>
+      </Screen>
+    );
+  }
 
   if (!timer.hasStarted) {
     return (
@@ -39,12 +54,14 @@ export default function ToiletScreen() {
           <View style={styles.startIcon}>
             <SquatIcon color={colors.info} size={40} />
           </View>
-          <Text style={styles.startTitle}>小花开始值班</Text>
+          <Text style={styles.startTitle}>准备好了就开始</Text>
           <Text style={styles.startText}>
             有便意时再坐下，排完就起身。暂时排不出来时可以稍后再试。5、10、15、20 分钟是计时提醒，无需等到提醒才离开。
           </Text>
         </AppCard>
-        <AppButton onPress={timer.startTimer}>开始计时</AppButton>
+        <AppButton disabled={timer.authLoading || timer.isFinishing} onPress={timer.startTimer}>
+          {timer.isFinishing ? '正在保存草稿…' : '开始计时'}
+        </AppButton>
       </Screen>
     );
   }
@@ -69,40 +86,25 @@ export default function ToiletScreen() {
         </View>
       }
     >
-      <AppTopBar fallbackHref={routes.home} onBackPress={timer.confirmDiscardTimer} title="办正事中" variant="close" />
-      <View>
-        <PageHeader title="办正事中" />
-      </View>
-      <PendingToiletRecords />
+      <AppTopBar fallbackHref={routes.home} onBackPress={timer.confirmDiscardTimer} title="蹲会儿" variant="close" />
       <AppCard style={styles.timerCard}>
         <View style={styles.timerRing}>
           <Text adjustsFontSizeToFit numberOfLines={1} style={styles.timerText}>
             {formatToiletDuration(timer.elapsedSeconds)}
           </Text>
         </View>
-        <Text style={styles.stageTitle}>{timer.stageCopy.title}</Text>
-        <Text style={styles.stageDescription}>{timer.stageCopy.description}</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.stageTitle}>
+          {timer.isPaused ? '计时已暂停' : timer.stageCopy.title}
+        </Text>
+        <Text style={styles.stageDescription}>
+          {timer.isPaused && timer.stage === 'normal'
+            ? '暂停的时间不会算进去。办完了也可以直接收工。'
+            : timer.stageCopy.description}
+        </Text>
       </AppCard>
-      <AppCard style={styles.warningCard}>
-        <Text style={styles.warningTitle}>阶段提示</Text>
-        <Text style={styles.warningText}>{getStageHintText(timer.stage)}</Text>
-      </AppCard>
+      {timer.stage === 'normal' && !timer.isPaused && (
+        <Text style={styles.stageDescription}>第一次提醒在 5 分钟。排完或没了便意，随时可以收工。</Text>
+      )}
     </Screen>
   );
-}
-
-function getStageHintText(stage: ToiletTimerStage): string {
-  switch (stage) {
-    case 'gentle_warning':
-      return '办完了？点「收工」就好。';
-    case 'strong_warning':
-      return '已持续 10 分钟，请先结束，避免长时间坐着。';
-    case 'overtime':
-      return '已持续 15 分钟，请先结束，避免持续用力。';
-    case 'severe_warning':
-      return '已持续 20 分钟，请先结束，稍后有便意再尝试。';
-    case 'normal':
-    default:
-      return '第一次提醒在 5 分钟。排完或没了便意，随时可以收工。';
-  }
 }

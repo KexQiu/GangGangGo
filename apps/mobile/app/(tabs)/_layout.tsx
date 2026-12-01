@@ -1,12 +1,14 @@
 import { Tabs } from 'expo-router';
 import type { ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChartNoAxesColumnIncreasing, House, UserRound, UsersRound } from 'lucide-react-native';
 
 import { useAppTheme } from '../../src/theme/themeProvider';
 
 export default function TabLayout() {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <Tabs
@@ -22,7 +24,7 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
-          height: 64,
+          height: Math.max(64, 54 + insets.bottom),
           paddingTop: 6,
         },
       }}

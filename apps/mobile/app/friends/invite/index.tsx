@@ -1,98 +1,135 @@
 import * as Clipboard from 'expo-clipboard';
 import { Link2, QrCode } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { Share, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { AppButton } from '../../../src/components/AppButton';
 import { AppCard } from '../../../src/components/AppCard';
 import { AppTopBar } from '../../../src/components/AppTopBar';
 import { PageHeader } from '../../../src/components/PageHeader';
-import { PageStack } from '../../../src/components/PageStack';
 import { Screen } from '../../../src/components/Screen';
 import { useCreateFriendInviteMutation } from '../../../src/features/friends/friendQueries';
 import { routes } from '../../../src/navigation/routes';
 import { useAppTheme } from '../../../src/theme/themeProvider';
+import { useAuthStore } from '../../../src/features/account/authStore';
+import { authSessionContext } from '../../../src/api/sessionContext';
 
 export default function FriendInviteScreen() {
+  const router = useRouter();
+  const ready = useAuthStore((state) => state.hasHydrated && !state.isLoading);
+  const signedIn = useAuthStore((state) => Boolean(state.accessToken));
+  return (
+    <Screen>
+      <AppTopBar fallbackHref={routes.friends} title="添加好友" />
+      <PageHeader title="邀请一个好友" subtitle="对方接受邀请后，你们就能互相发提醒了。" />
+      {ready && signedIn ? (
+        <InviteCard key={authSessionContext.getGeneration()} />
+      ) : (
+        <AppButton disabled={!ready} onPress={() => router.navigate(routes.me)}>
+          {ready ? '先登录，再发邀请' : '正在打开你的账号…'}
+        </AppButton>
+      )}
+    </Screen>
+  );
+}
+
+function InviteCard() {
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
   const inviteMutation = useCreateFriendInviteMutation();
   const invite = inviteMutation.data;
   const createInvite = inviteMutation.mutate;
-  const isInviteIdle = inviteMutation.isIdle;
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const requested = useRef(false);
+  const [feedback, setFeedback] = useState<{ text: string; failed?: boolean } | null>(null);
 
   useEffect(() => {
-    if (isInviteIdle) createInvite();
-  }, [createInvite, isInviteIdle]);
+    if (requested.current) return;
+    requested.current = true;
+    createInvite();
+  }, [createInvite]);
 
   async function copyInvite() {
     if (!invite) return;
-    await Clipboard.setStringAsync(invite.inviteUrl);
-    setFeedback('邀请链接已复制。');
+    try {
+      if (!(await Clipboard.setStringAsync(invite.inviteUrl))) throw new Error();
+      setFeedback({ text: '邀请链接已复制。' });
+    } catch {
+      setFeedback({ text: '没能复制。可以长按上面的链接，手动复制。', failed: true });
+    }
   }
 
   async function shareInvite() {
     if (!invite) return;
-    await Share.share({
-      message: `加个小提督好友吧。确认后默认不共享健康数据，权限由双方各自设置。\n${invite.inviteUrl}`,
-      url: invite.inviteUrl,
-    });
+    setFeedback(null);
+    try {
+      const message = '加个小提督好友吧。刚加上时，我们都看不到对方的健康记录。';
+      await Share.share(
+        Platform.OS === 'ios' ? { message, url: invite.inviteUrl } : { message: `${message}\n${invite.inviteUrl}` },
+      );
+    } catch {
+      setFeedback({ text: '暂时打不开分享面板，可以复制链接发给朋友。', failed: true });
+    }
   }
 
   return (
-    <Screen>
-      <AppTopBar fallbackHref={routes.friends} title="添加好友" />
-      <PageHeader
-        subtitle="对方接受后，你们就加上好友了。刚加上时，双方都看不到对方的健康记录。"
-        title="邀请一个好友"
-      />
-      <PageStack>
-        <AppCard style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Link2 color={colors.privacy} size={26} strokeWidth={2.4} />
+    <AppCard style={styles.card}>
+      <View style={styles.iconCircle}>
+        <Link2 color={colors.privacy} size={26} strokeWidth={2.4} />
+      </View>
+      <Text style={styles.title}>
+        {invite ? '好友邀请已准备好' : inviteMutation.isError ? '这次没能生成邀请' : '正在生成邀请…'}
+      </Text>
+      {invite ? (
+        <>
+          <Text style={styles.description}>让朋友扫码，或把链接发给对方。邀请可用一次，7 天内有效。</Text>
+          <View style={styles.qrPanel}>
+            <QRCode backgroundColor="#FFFFFF" color="#1F2A24" size={176} value={invite.inviteUrl} />
           </View>
-          <Text style={styles.title}>{invite ? '好友邀请已准备好' : '正在生成邀请'}</Text>
-          <Text style={styles.description}>邀请单次有效，7 天后过期。双方都可以随时删除好友和全部互动历史。</Text>
-          {invite ? (
-            <>
-              <View style={styles.qrPanel}>
-                <QRCode backgroundColor="#FFFFFF" color="#1F2A24" size={176} value={invite.inviteUrl} />
-              </View>
-              <View style={styles.privacyBox}>
-                <View style={styles.privacyTitleLine}>
-                  <QrCode color={colors.privacy} size={18} strokeWidth={2.4} />
-                  <Text style={styles.privacyTitle}>默认隐私状态</Text>
-                </View>
-                <Text style={styles.privacyText}>菊花抬、小账本和蹲会儿均不可见。</Text>
-                <Text style={styles.privacyText}>双方的蹲会儿结束通知均默认关闭。</Text>
-              </View>
-              <Text selectable style={styles.linkText}>
-                {invite.inviteUrl}
-              </Text>
-              <View style={styles.actionRow}>
-                <AppButton onPress={() => void shareInvite()} style={styles.flexButton}>
-                  分享邀请
-                </AppButton>
-                <AppButton onPress={() => void copyInvite()} style={styles.flexButton} variant="secondary">
-                  复制链接
-                </AppButton>
-              </View>
-            </>
-          ) : null}
-          {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
-          {inviteMutation.error ? (
-            <Text style={styles.error}>
-              {inviteMutation.error instanceof Error ? inviteMutation.error.message : '生成邀请失败，请稍后重试。'}
+          <View style={styles.privacyBox}>
+            <View style={styles.privacyTitleLine}>
+              <QrCode color={colors.privacy} size={18} strokeWidth={2.4} />
+              <Text style={styles.privacyTitle}>刚加好友时能看到什么？</Text>
+            </View>
+            <Text style={styles.privacyText}>
+              你们都看不到对方的健康记录，也收不到蹲会儿结束的通知。以后可以按好友单独设置。
             </Text>
-          ) : null}
-          <AppButton disabled={inviteMutation.isPending} onPress={() => createInvite()} variant="secondary">
-            {invite ? '生成新邀请' : inviteMutation.isPending ? '生成中...' : '重新尝试'}
-          </AppButton>
-        </AppCard>
-      </PageStack>
-    </Screen>
+          </View>
+          <Text selectable style={styles.linkText}>
+            {invite.inviteUrl}
+          </Text>
+          <View style={styles.actionRow}>
+            <AppButton onPress={() => void shareInvite()} style={styles.flexButton}>
+              分享邀请
+            </AppButton>
+            <AppButton onPress={() => void copyInvite()} style={styles.flexButton} variant="secondary">
+              复制链接
+            </AppButton>
+          </View>
+        </>
+      ) : null}
+      {feedback ? (
+        <Text accessibilityLiveRegion="polite" style={feedback.failed ? styles.error : styles.feedback}>
+          {feedback.text}
+        </Text>
+      ) : null}
+      {inviteMutation.error ? (
+        <Text style={styles.error}>
+          {inviteMutation.error instanceof Error ? inviteMutation.error.message : '生成邀请失败，请稍后重试。'}
+        </Text>
+      ) : null}
+      <AppButton
+        disabled={inviteMutation.isPending}
+        onPress={() => {
+          setFeedback(null);
+          createInvite();
+        }}
+        variant="secondary"
+      >
+        {invite ? '生成新邀请' : inviteMutation.isPending ? '生成中…' : '再试一次'}
+      </AppButton>
+    </AppCard>
   );
 }
 

@@ -37,7 +37,7 @@ export function createStyles(colors: ThemeColors) {
     statsRow: {
       flexDirection: 'row',
       gap: 10,
-      marginBottom: 18,
+      marginTop: 18,
     },
     statCard: {
       alignItems: 'center',
@@ -60,6 +60,7 @@ export function createStyles(colors: ThemeColors) {
       gap: 14,
     },
     habitCard: {
+      gap: 8,
       padding: 18,
     },
     habitHeader: {
@@ -101,38 +102,6 @@ export function createStyles(colors: ThemeColors) {
       color: colors.textMuted,
       fontSize: 12,
       fontWeight: '600',
-    },
-    emptyState: {
-      alignItems: 'center',
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 18,
-      flexDirection: 'row',
-      minHeight: 62,
-      paddingHorizontal: 14,
-    },
-    emptyIcon: {
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderRadius: 16,
-      height: 32,
-      justifyContent: 'center',
-      marginRight: 11,
-      width: 32,
-    },
-    emptyCopy: {
-      flex: 1,
-    },
-    emptyTitle: {
-      color: colors.text,
-      fontSize: 14,
-      fontWeight: '800',
-      marginBottom: 3,
-    },
-    emptyText: {
-      color: colors.textMuted,
-      fontSize: 12,
-      fontWeight: '600',
-      lineHeight: 17,
     },
     selectedStandardNote: {
       borderRadius: 14,

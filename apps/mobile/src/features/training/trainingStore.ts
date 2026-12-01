@@ -10,6 +10,7 @@ import {
   type TrainingSessionCursor,
 } from '../../storage/repositories/trainingRepository';
 import { notifyLocalDataChanged } from '../sync/localDataEvents';
+import { getLocalDateKey } from '../habits/habitLogic';
 import { type TrainingSession } from './trainingTypes';
 
 type TrainingState = {
@@ -82,18 +83,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
   },
 }));
 
-export function getTodayTrainingRecordCount(sessions: TrainingSession[], now = new Date()): number {
-  return sessions.filter((session) => isSameLocalDate(new Date(session.endedAt), now)).length;
+export function getTodayTrainingRecordCount(sessions: TrainingSession[], today: Date | string = new Date()): number {
+  const day = typeof today === 'string' ? today : getLocalDateKey(today);
+  return sessions.filter((session) => getLocalDateKey(new Date(session.endedAt)) === day).length;
 }
 
-export function getTodayCompletedTrainingCount(sessions: TrainingSession[], now = new Date()): number {
-  return sessions.filter((session) => session.isCompleted && isSameLocalDate(new Date(session.endedAt), now)).length;
-}
-
-function isSameLocalDate(left: Date, right: Date): boolean {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
+export function getTodayCompletedTrainingCount(sessions: TrainingSession[], today: Date | string = new Date()): number {
+  const day = typeof today === 'string' ? today : getLocalDateKey(today);
+  return sessions.filter((session) => session.isCompleted && getLocalDateKey(new Date(session.endedAt)) === day).length;
 }

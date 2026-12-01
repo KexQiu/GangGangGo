@@ -1,5 +1,5 @@
 import { authSessionContext } from '../../api/sessionContext';
-import type { LocalMutationOptions, LocalMutationResult } from '../../storage/localMutation';
+import type { LocalMutationResult } from '../../storage/localMutation';
 import { create } from 'zustand';
 
 import { buildLocalDateRange } from '../../storage/dateRange';
@@ -10,6 +10,7 @@ import {
   listToiletSessionsPage,
   updateToiletSession,
   type InsertToiletSessionOptions,
+  type EditToiletSessionOptions,
   type ToiletSessionCursor,
 } from '../../storage/repositories/toiletRepository';
 import { notifyLocalDataChanged } from '../sync/localDataEvents';
@@ -17,7 +18,7 @@ import { type ToiletSession } from './toiletTypes';
 
 type ToiletState = {
   addSession: (session: ToiletSession, options?: InsertToiletSessionOptions) => Promise<LocalMutationResult>;
-  deleteSession: (id: string, options?: LocalMutationOptions) => Promise<void>;
+  deleteSession: (id: string, options?: EditToiletSessionOptions) => Promise<void>;
   error: string | null;
   hasHydrated: boolean;
   hydrate: () => Promise<void>;
@@ -25,7 +26,7 @@ type ToiletState = {
   isHydrating: boolean;
   revision: number;
   sessions: ToiletSession[];
-  updateSession: (session: ToiletSession, options?: LocalMutationOptions) => Promise<void>;
+  updateSession: (session: ToiletSession, options?: EditToiletSessionOptions) => Promise<void>;
 };
 
 let hydrationRevision = 0;

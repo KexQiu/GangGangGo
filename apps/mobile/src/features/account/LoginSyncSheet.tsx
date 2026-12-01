@@ -1,4 +1,6 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 
 import { AppButton } from '../../components/AppButton';
 import { AppSheet } from '../../components/AppSheet';
@@ -29,6 +31,8 @@ export function LoginSyncSheet({
 }) {
   const { colors } = useAppTheme();
   const authLoading = useAuthStore((state) => state.isLoading);
+  const [showFields, setShowFields] = useState(false);
+  const FieldsIcon = showFields ? ChevronUp : ChevronDown;
   const closeBeforeLogin = () => {
     // 授权后正在提交登录时，避免将“暂不登录”误表现为可撤销资料绑定。
     if (!useAuthStore.getState().isLoading) onClose();
@@ -39,6 +43,8 @@ export function LoginSyncSheet({
     body: { color: colors.textMuted, fontSize: 14, lineHeight: 22 },
     actions: { gap: 10 },
     button: { paddingVertical: 12 },
+    disclosure: { alignItems: 'center', flexDirection: 'row', gap: 6, minHeight: 44 },
+    disclosureText: { color: colors.primaryPressed, fontSize: 14, fontWeight: '700' },
   });
 
   return (
@@ -52,8 +58,8 @@ export function LoginSyncSheet({
         <View style={styles.actions}>
           {visible ? (
             onMockConfirm && MOCK_LOGIN_ENABLED ? (
-              <AppButton onPress={onMockConfirm} style={styles.button}>
-                使用开发账号登录并同步
+              <AppButton disabled={authLoading} onPress={onMockConfirm} style={styles.button}>
+                {authLoading ? '正在登录…' : '使用开发账号登录并同步'}
               </AppButton>
             ) : (
               <AppleLoginAction active={visible} source={source} onSuccess={onClose} />
@@ -66,29 +72,39 @@ export function LoginSyncSheet({
       }
     >
       <Text style={styles.body}>
-        可以先用着，想同步时再登录。登录后，这台手机上还没关联账号的记录，会和你选的账号里已有的记录合在一起。记得确认一下登录的是哪个账号。
+        你可以继续只在手机上记。选择登录后，这台手机上还没关联账号的记录，会合并到你选的账号里。
       </Text>
       <View style={styles.section}>
-        <Text style={styles.title}>上传哪些内容</Text>
-        <Text style={styles.body}>下面这些记录和设置会上传到你的小提督账号。换台设备也能查看，记录还会按天汇总。</Text>
+        <Text style={styles.title}>哪些内容会同步？</Text>
         <Text style={styles.body}>
-          没填完的草稿会留在这台手机上。登录后草稿会归到你选的账号，等你点「记好了」保存，才会同步到云端。
+          训练、打卡和蹲会儿的完整记录都会上传，包括便血、不适和自己写的小信号。换台设备登录同一账号，也能查看记录和每日汇总。
         </Text>
-        {recordKinds.map(({ title, fields }) => (
-          <Text key={title} style={styles.body}>
-            {title}：{describeDisclosureFields(fields)}。
-          </Text>
-        ))}
+        <Text style={styles.body}>没填完的草稿会归到这个账号，仍留在这台手机上。点「记好了」才会上传。</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showFields }}
+          onPress={() => setShowFields(!showFields)}
+          style={styles.disclosure}
+        >
+          <Text style={styles.disclosureText}>{showFields ? '收起同步明细' : '查看每项同步的内容'}</Text>
+          <FieldsIcon size={16} color={colors.primaryPressed} />
+        </Pressable>
+        {showFields &&
+          recordKinds.map(({ title, fields }) => (
+            <Text key={title} style={styles.body}>
+              <Text style={{ fontWeight: '700' }}>{title}</Text>
+              {' · '}
+              {describeDisclosureFields(fields)}。
+            </Text>
+          ))}
       </View>
       <View style={styles.section}>
-        <Text style={styles.title}>哪些记录会同步？能留多久？</Text>
+        <Text style={styles.title}>能留多久？</Text>
         <Text style={styles.body}>
-          登录时会上传待同步的记录，补上近 90
-          天没同步的记录。以后新记、修改或删除，也会同步到云端。云端记录从记录日期起保留 90 天，到期后会自动清理。
+          手机和云端都保留最近 90 天的健康记录。登录时会补传这段时间的记录，以后新增、修改和删除也会同步。
         </Text>
         <Text style={styles.body}>
-          这台手机也保留近 90
-          天的健康记录。打开小提督时，会清理当前账号或本机资料里过期的记录。想留久一点，可以在到期前导出账号数据。
+          云端会清理到期记录，手机在打开小提督时清理。想留久一点，可以在到期前去「我的」导出账号数据。
         </Text>
         <Text style={styles.body}>
           训练设置和还在用的常用小信号会继续保留。你删掉一个常用项，其他设备上也会跟着删。

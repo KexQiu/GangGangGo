@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { Clock3, Minus, Plus, Trash2 } from 'lucide-react-native';
 
-import { formatRange, getRangeTitle } from '../reminderPresentation';
+import { addMinutesToTime, formatRange, getRangeTitle } from '../reminderPresentation';
 import type { QuietHoursRange } from '../reminderTypes';
 import { useAppTheme } from '../../../theme/themeProvider';
 import { createReminderSectionStyles } from '../styles/reminderSectionStyles';
@@ -30,6 +30,8 @@ export function SettingHeader({ description, icon: Icon, onValueChange, title, v
         <Text style={styles.settingDescription}>{description}</Text>
       </View>
       <Switch
+        accessibilityLabel={title}
+        accessibilityHint={description}
         ios_backgroundColor={colors.surfaceMuted}
         onValueChange={onValueChange}
         thumbColor={value ? colors.primary : colors.textSubtle}
@@ -98,6 +100,8 @@ export function QuietRangeEditor({ index, onMove, onRemove, range }: QuietRangeE
       <View style={styles.timeRows}>
         <TimeAdjustRow
           label="开始"
+          otherTime={range.end}
+          rangeTitle={getRangeTitle(range, index)}
           onDecrease={() => {
             onMove('start', -15);
           }}
@@ -108,6 +112,8 @@ export function QuietRangeEditor({ index, onMove, onRemove, range }: QuietRangeE
         />
         <TimeAdjustRow
           label="结束"
+          otherTime={range.start}
+          rangeTitle={getRangeTitle(range, index)}
           onDecrease={() => {
             onMove('end', -15);
           }}
@@ -123,14 +129,18 @@ export function QuietRangeEditor({ index, onMove, onRemove, range }: QuietRangeE
 
 type TimeAdjustRowProps = {
   label: string;
+  otherTime: string;
+  rangeTitle: string;
   onDecrease: () => void;
   onIncrease: () => void;
   value: string;
 };
 
-function TimeAdjustRow({ label, onDecrease, onIncrease, value }: TimeAdjustRowProps) {
+function TimeAdjustRow({ label, onDecrease, onIncrease, otherTime, rangeTitle, value }: TimeAdjustRowProps) {
   const { colors } = useAppTheme();
   const styles = createReminderSectionStyles(colors);
+  const cannotDecrease = addMinutesToTime(value, -15) === otherTime;
+  const cannotIncrease = addMinutesToTime(value, 15) === otherTime;
 
   return (
     <View style={styles.timeRow}>
@@ -138,20 +148,26 @@ function TimeAdjustRow({ label, onDecrease, onIncrease, value }: TimeAdjustRowPr
       <View style={styles.timeStepper}>
         <Pressable
           onPress={onDecrease}
-          accessibilityLabel={`${label}时间提前 15 分钟`}
+          accessibilityLabel={`${rangeTitle}，${label}时间提前 15 分钟`}
+          accessibilityValue={{ text: value }}
+          accessibilityState={{ disabled: cannotDecrease }}
+          disabled={cannotDecrease}
           accessibilityRole="button"
           style={({ pressed }) => [styles.timeButton, pressed && styles.pressed]}
         >
-          <Minus color={colors.textMuted} size={20} strokeWidth={2} />
+          <Minus color={cannotDecrease ? colors.textSubtle : colors.textMuted} size={20} strokeWidth={2} />
         </Pressable>
         <Text style={styles.timeValue}>{value}</Text>
         <Pressable
           onPress={onIncrease}
-          accessibilityLabel={`${label}时间推后 15 分钟`}
+          accessibilityLabel={`${rangeTitle}，${label}时间推后 15 分钟`}
+          accessibilityValue={{ text: value }}
+          accessibilityState={{ disabled: cannotIncrease }}
+          disabled={cannotIncrease}
           accessibilityRole="button"
           style={({ pressed }) => [styles.timeButton, pressed && styles.pressed]}
         >
-          <Plus color={colors.textMuted} size={20} strokeWidth={2} />
+          <Plus color={cannotIncrease ? colors.textSubtle : colors.textMuted} size={20} strokeWidth={2} />
         </Pressable>
       </View>
     </View>

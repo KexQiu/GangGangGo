@@ -463,6 +463,8 @@ function SettingSwitch({
         {description ? <Text style={styles.description}>{description}</Text> : null}
       </View>
       <Switch
+        accessibilityLabel={title}
+        accessibilityHint={description}
         disabled={disabled}
         ios_backgroundColor={colors.border}
         onValueChange={onValueChange}

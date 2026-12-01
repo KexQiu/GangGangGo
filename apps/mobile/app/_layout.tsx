@@ -18,6 +18,7 @@ import { useReminderStore } from '../src/features/reminders/reminderStore';
 import { subscribeToLocalDataChanges } from '../src/features/sync/localDataEvents';
 import { syncCoordinator } from '../src/features/sync/syncCoordinator';
 import { recoverToiletLiveActivityAfterLaunch } from '../src/features/toilet/toiletLiveActivity';
+import { startToiletStageNotificationLifecycle } from '../src/features/toilet/toiletStageNotificationLifecycle';
 import { useToiletStore } from '../src/features/toilet/toiletStore';
 import { useTrainingStore } from '../src/features/training/trainingStore';
 import {
@@ -36,6 +37,7 @@ function RootStack() {
 
   useEffect(() => {
     const stopReminders = startReminderLifecycle();
+    const stopTimerReminders = startToiletStageNotificationLifecycle();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void flushGrowthEvents();
     });
@@ -45,6 +47,7 @@ function RootStack() {
     return () => {
       subscription.remove();
       stopReminders();
+      stopTimerReminders();
       unsubscribeDataChanges();
     };
   }, []);
@@ -58,7 +61,7 @@ function RootStack() {
   useEffect(() => {
     configureNotificationHandler();
     startWatchConnectivityEventListener();
-    void recoverToiletLiveActivityAfterLaunch();
+    void recoverToiletLiveActivityAfterLaunch().catch(() => undefined);
     return subscribeToFriendNotificationResponses((friendUserId) => {
       router.push(routes.friendEvents(friendUserId));
     });
@@ -99,6 +102,7 @@ function RootStack() {
       <StatusBar style={theme.resolvedScheme === 'dark' ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
+          animation: theme.reduceMotion ? 'none' : 'default',
           contentStyle: { backgroundColor: theme.colors.background },
           headerShown: false,
         }}

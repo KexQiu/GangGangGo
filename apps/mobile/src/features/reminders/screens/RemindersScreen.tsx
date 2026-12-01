@@ -1,5 +1,5 @@
 import { QuietRangeEditor, SegmentOption, SettingHeader } from '../sections/ReminderSections';
-import { areQuietRangesEqual, formatRange } from '../reminderPresentation';
+import { areQuietRangesEqual, formatRange, getReminderSummary } from '../reminderPresentation';
 import { kegelReminderCounts, quietOptions } from '../reminderPresets';
 import { useReminderScreen } from '../hooks/useReminderScreen';
 import { createStyles } from '../styles/remindersStyles';
@@ -30,12 +30,15 @@ export default function RemindersScreen() {
     addQuietRange,
     applyQuietPreset,
     error,
+    hasHydrated,
+    hydrate,
     isSyncing,
     moveQuietRangeTime,
     needsPermission,
     permissionStatus,
     removeQuietRange,
-    requestPermissionAndSync,
+    openNotifications,
+    retrySave,
     scheduledCount,
     setKegelEnabled,
     setSedentaryEnabled,
@@ -44,6 +47,37 @@ export default function RemindersScreen() {
     syncSchedule,
     updateSettings,
   } = useReminderScreen();
+  const lunchAdded = settings.quietHoursRanges.some(
+    (range) => range.start === DEFAULT_LUNCH_QUIET_HOURS_START && range.end === DEFAULT_LUNCH_QUIET_HOURS_END,
+  );
+  const rangesFull = settings.quietHoursRanges.length >= MAX_QUIET_HOURS_RANGES;
+  const remindersOn = settings.kegelEnabled || settings.sedentaryEnabled;
+  const summary = getReminderSummary({
+    error,
+    isSyncing,
+    needsPermission,
+    nextReminderAt,
+    remindersOn,
+    saveFailed: Boolean(retrySave),
+    scheduledCount,
+  });
+  if (!hasHydrated) {
+    return (
+      <Screen>
+        <AppTopBar fallbackHref={routes.settings} title="提醒设置" />
+        <AppCard style={styles.settingsCard}>
+          <Text accessibilityLiveRegion="polite" style={styles.summaryTitle}>
+            {error ? '没能读到你的提醒设置' : '正在读取提醒设置…'}
+          </Text>
+          {error ? (
+            <AppButton onPress={() => void hydrate()} variant="secondary">
+              重新读取
+            </AppButton>
+          ) : null}
+        </AppCard>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -56,22 +90,8 @@ export default function RemindersScreen() {
           <BellRing color={colors.privacy} size={28} strokeWidth={2.4} />
         </View>
         <View style={styles.summaryCopy}>
-          <Text style={styles.summaryTitle}>
-            {isSyncing
-              ? '正在安排提醒…'
-              : error
-                ? '提醒需要重试'
-                : needsPermission
-                  ? '等待系统通知权限'
-                  : scheduledCount > 0
-                    ? '每日提醒已安排'
-                    : '暂无已安排的提醒'}
-          </Text>
-          <Text style={styles.summaryText}>
-            {nextReminderAt && permissionStatus === 'granted' && !isSyncing && !error
-              ? `下次预计 ${new Date(nextReminderAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}，每天重复 ${scheduledCount} 个时段。`
-              : '开启提醒并允许系统通知后，这里会显示已安排的下一次时间。'}
-          </Text>
+          <Text style={styles.summaryTitle}>{summary.title}</Text>
+          <Text style={styles.summaryText}>{summary.body}</Text>
         </View>
       </AppCard>
 
@@ -80,23 +100,29 @@ export default function RemindersScreen() {
           <View style={styles.permissionHeader}>
             <ShieldCheck color={colors.info} size={22} strokeWidth={2.4} />
             <View style={styles.permissionCopy}>
-              <Text style={styles.permissionTitle}>想在 App 外也收到小暗号？</Text>
-              <Text style={styles.permissionText}>打开通知就行。现在不开也可以，提醒时间能先存着。</Text>
+              <Text style={styles.permissionTitle}>
+                {permissionStatus === 'blocked' ? '手机里关着小提督的通知' : '允许小提督发通知'}
+              </Text>
+              <Text style={styles.permissionText}>
+                {permissionStatus === 'blocked'
+                  ? '在手机设置里找到小提督，进入「通知」，打开「允许通知」。回来后会自动更新。'
+                  : '你可以先选好时间，想收到提醒时再打开通知。'}
+              </Text>
             </View>
           </View>
-          <AppButton onPress={() => void requestPermissionAndSync()} style={styles.permissionButton}>
-            {isSyncing ? '稍等一下…' : '打开通知'}
+          <AppButton disabled={isSyncing} onPress={() => void openNotifications()} style={styles.permissionButton}>
+            {permissionStatus === 'blocked' ? '去系统设置' : '打开通知'}
           </AppButton>
         </AppCard>
       ) : null}
 
-      {error ? (
+      {error || retrySave ? (
         <AppCard style={styles.errorCard}>
           <Text accessibilityRole="alert" style={styles.errorText}>
-            {error}
+            {retrySave ? '刚才选的设置没存下来，再试一次就好。' : '手机没能安排好提醒，请再试一次。'}
           </Text>
-          <AppButton disabled={isSyncing} onPress={() => void syncSchedule()} variant="secondary">
-            重试安排
+          <AppButton disabled={isSyncing} onPress={() => void (retrySave ?? syncSchedule)()} variant="secondary">
+            {retrySave ? '重试保存' : '重试安排'}
           </AppButton>
         </AppCard>
       ) : null}
@@ -229,7 +255,7 @@ export default function RemindersScreen() {
         {settings.quietHoursRanges.length === 0 ? (
           <View style={styles.quietEmpty}>
             <Coffee color={colors.textMuted} size={20} strokeWidth={2.3} />
-            <Text style={styles.quietEmptyText}>当前没有额外勿扰限制；久坐提醒仍仅在 09:00–21:00 安排。</Text>
+            <Text style={styles.quietEmptyText}>现在没有设置勿扰。久坐提醒每天只在 09:00–21:00 之间发送。</Text>
           </View>
         ) : (
           <View style={styles.rangeList}>
@@ -251,38 +277,28 @@ export default function RemindersScreen() {
 
         <View style={styles.addRangeRow}>
           <Pressable
-            onPress={() => {
-              addQuietRange({
-                end: DEFAULT_LUNCH_QUIET_HOURS_END,
-                id: `lunch-${Date.now()}`,
-                start: DEFAULT_LUNCH_QUIET_HOURS_START,
-              });
-            }}
+            onPress={() => addQuietRange('lunch')}
             accessibilityRole="button"
-            disabled={settings.quietHoursRanges.length >= MAX_QUIET_HOURS_RANGES}
+            disabled={rangesFull || lunchAdded}
+            accessibilityState={{ disabled: rangesFull || lunchAdded }}
             style={({ pressed }) => [
               styles.addRangeButton,
-              settings.quietHoursRanges.length >= MAX_QUIET_HOURS_RANGES && styles.disabledButton,
+              (rangesFull || lunchAdded) && styles.disabledButton,
               pressed && styles.pressed,
             ]}
           >
             <Coffee color={colors.primaryPressed} size={17} strokeWidth={2.4} />
-            <Text style={styles.addRangeText}>加午休</Text>
+            <Text style={styles.addRangeText}>{lunchAdded ? '已加午休' : '加午休'}</Text>
           </Pressable>
 
           <Pressable
-            onPress={() => {
-              addQuietRange({
-                end: '22:00',
-                id: `custom-${Date.now()}`,
-                start: '21:00',
-              });
-            }}
+            onPress={() => addQuietRange('custom')}
             accessibilityRole="button"
-            disabled={settings.quietHoursRanges.length >= MAX_QUIET_HOURS_RANGES}
+            disabled={rangesFull}
+            accessibilityState={{ disabled: rangesFull }}
             style={({ pressed }) => [
               styles.addRangeButton,
-              settings.quietHoursRanges.length >= MAX_QUIET_HOURS_RANGES && styles.disabledButton,
+              rangesFull && styles.disabledButton,
               pressed && styles.pressed,
             ]}
           >

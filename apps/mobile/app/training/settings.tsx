@@ -12,43 +12,65 @@ import { useAppTheme } from '../../src/theme/themeProvider';
 export default function TrainingSettingsScreen() {
   const { colors } = useAppTheme();
   const { preferences, hasHydrated, hydrate, update, error } = useTrainingPreferencesStore();
-  const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
   async function save(patch: Parameters<typeof update>[0]) {
-    setBusy(true);
     setSaveError(null);
     try {
       await update(patch);
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : '设置保存失败');
-    } finally {
-      setBusy(false);
+    } catch {
+      setSaveError('刚才的改动没能保存，可以再选一次。');
     }
   }
-  function adjust(id: TrainingPresetId, key: 'contractSeconds' | 'relaxSeconds' | 'repetitions', value: number) {
-    void save({ presets: { ...preferences.presets, [id]: { ...preferences.presets[id], [key]: value } } });
+  function adjust(
+    id: TrainingPresetId,
+    key: 'contractSeconds' | 'relaxSeconds' | 'repetitions',
+    delta: number,
+    min: number,
+    max: number,
+  ) {
+    void save(({ presets }) => {
+      const plan = presets[id];
+      const value = Math.max(min, Math.min(max, plan[key] + delta));
+      return value === plan[key] ? null : { presets: { ...presets, [id]: { ...plan, [key]: value } } };
+    });
   }
+  if (!hasHydrated)
+    return (
+      <Screen>
+        <AppTopBar fallbackHref="/training" title="训练设置" />
+        <AppCard style={styles.card}>
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
+            {error ? '没能读到你的训练设置。' : '正在读取训练设置…'}
+          </Text>
+          {error && (
+            <AppButton variant="secondary" onPress={() => void hydrate()}>
+              重新读取设置
+            </AppButton>
+          )}
+        </AppCard>
+      </Screen>
+    );
   return (
     <Screen>
       <AppTopBar fallbackHref="/training" title="训练设置" />
       <Text style={{ color: colors.textMuted, marginBottom: 16 }}>
-        以下范围是应用的设置边界，不代表医学安全范围。按个人能力或专业建议选择，以能够充分放松为前提。
+        这里可以调动作时长和次数。能选的数字只是应用的设置范围，适合练多少要看自己的情况和专业建议。调整会从下次新练习开始生效。
       </Text>
       <AppCard style={styles.card}>
         <Text style={[styles.title, { color: colors.text }]}>每日记录目标</Text>
-        <Text style={{ color: colors.textMuted }}>默认不设目标。目标与提醒独立，关闭目标不会关闭已安排的提醒。</Text>
+        <Text style={{ color: colors.textMuted }}>想记个数，可以给自己定个目标。这里的选择和每日提醒分开保存。</Text>
         <View style={styles.row}>
           {([null, 1, 2] as const).map((target) => (
             <AppButton
               key={String(target)}
-              disabled={busy || !hasHydrated}
+              selected={preferences.dailyTarget === target}
               variant={preferences.dailyTarget === target ? 'primary' : 'secondary'}
               onPress={() => void save({ dailyTarget: target })}
             >
-              {target === null ? '关闭' : `${target} 组`}
+              {target === null ? '不设目标' : `${target} 组`}
             </AppButton>
           ))}
         </View>
@@ -74,40 +96,43 @@ export default function TrainingSettingsScreen() {
               ] as const
             ).map(([key, label, min, max]) => (
               <View key={key} style={styles.row}>
-                <Text style={{ color: colors.text, flex: 1 }}>
+                <Text
+                  accessibilityLabel={`${preset.name}${label}，${plan[key]}`}
+                  style={{ color: colors.text, flex: 1 }}
+                >
                   {label}：{plan[key]}
                 </Text>
                 <AppButton
                   accessibilityLabel={`减少${preset.name}${label}`}
-                  disabled={busy || !hasHydrated || plan[key] <= min}
+                  disabled={plan[key] <= min}
                   variant="secondary"
-                  onPress={() => adjust(preset.id, key, plan[key] - 1)}
+                  onPress={() => adjust(preset.id, key, -1, min, max)}
                 >
                   −
                 </AppButton>
                 <AppButton
                   accessibilityLabel={`增加${preset.name}${label}`}
-                  disabled={busy || !hasHydrated || plan[key] >= max}
+                  disabled={plan[key] >= max}
                   variant="secondary"
-                  onPress={() => adjust(preset.id, key, plan[key] + 1)}
+                  onPress={() => adjust(preset.id, key, 1, min, max)}
                 >
                   ＋
                 </AppButton>
               </View>
             ))}
             <AppButton
-              disabled={busy || !hasHydrated || !adjusted}
+              disabled={!adjusted}
               variant="secondary"
-              onPress={() => void save({ presets: { ...preferences.presets, [preset.id]: { ...base } } })}
+              onPress={() => void save(({ presets }) => ({ presets: { ...presets, [preset.id]: { ...base } } }))}
             >
               恢复此预设
             </AppButton>
           </AppCard>
         );
       })}
-      {(error || saveError) && (
+      {saveError && (
         <Text accessibilityRole="alert" style={{ color: colors.warning }}>
-          {error ?? saveError}
+          {saveError}
         </Text>
       )}
     </Screen>
@@ -116,5 +141,5 @@ export default function TrainingSettingsScreen() {
 const styles = StyleSheet.create({
   card: { marginBottom: 16, gap: 12 },
   title: { fontSize: 18, fontWeight: '700' },
-  row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
 });

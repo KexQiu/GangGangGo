@@ -1,10 +1,12 @@
-import { X } from 'lucide-react-native';
+import { Check, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,13 +15,9 @@ import {
   type StyleProp,
   type ViewStyle,
   View,
-  useWindowDimensions,
 } from 'react-native';
 
 import { useAppTheme } from '../theme/themeProvider';
-
-const sheetAnimationDuration = 280;
-const dialogAnimationDuration = 180;
 
 type AppSheetPresentation = 'dialog' | 'sheet';
 
@@ -59,78 +57,52 @@ export function AppSheet({
   title,
   visible,
 }: AppSheetProps) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const insets = useSafeAreaInsets();
   const styles = createStyles(colors);
   const [isPresented, setIsPresented] = useState(visible);
-  const [isPanelReady, setIsPanelReady] = useState(false);
-  const { height: windowHeight } = useWindowDimensions();
-  const isPresentedRef = useRef(visible);
-  const isPanelReadyRef = useRef(false);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const isPanelReady = panelHeight > 0;
   const visibleRef = useRef(visible);
   const cachedChildren = useRef<ReactNode>(children);
-  const transitionProgress = useRef(new Animated.Value(0)).current;
+  const transitionProgress = useRef(new Animated.Value(reduceMotion && visible ? 1 : 0)).current;
 
   visibleRef.current = visible;
   if (visible) cachedChildren.current = children;
 
   useEffect(() => {
-    let frame: number | null = null;
-    let transition: Animated.CompositeAnimation | null = null;
-    const target = visible ? 1 : 0;
-    const duration = presentation === 'sheet' ? sheetAnimationDuration : dialogAnimationDuration;
-
-    if (visible) {
-      if (!isPresentedRef.current) {
-        isPresentedRef.current = true;
-        isPanelReadyRef.current = false;
-        setIsPanelReady(false);
-        setIsPresented(true);
-        return;
-      }
-      if (!isPanelReady) return;
-      // Wait for Modal to mount so its first painted frame matches the animation start.
-      frame = requestAnimationFrame(() => {
-        transitionProgress.stopAnimation((currentValue) => {
-          const distance = Math.abs(target - currentValue);
-          transition = Animated.timing(transitionProgress, {
-            duration: Math.max(90, Math.round(duration * distance)),
-            easing: Easing.out(Easing.cubic),
-            toValue: target,
-            useNativeDriver: true,
-          });
-          transition.start();
-        });
-      });
-    } else if (isPresentedRef.current) {
-      transitionProgress.stopAnimation((currentValue) => {
-        const distance = Math.abs(target - currentValue);
-        transition = Animated.timing(transitionProgress, {
-          duration: Math.max(80, Math.round(duration * distance)),
-          easing: Easing.in(Easing.cubic),
-          toValue: target,
-          useNativeDriver: true,
-        });
-        transition.start(({ finished }) => {
-          if (finished && !visibleRef.current) {
-            isPresentedRef.current = false;
-            isPanelReadyRef.current = false;
-            setIsPanelReady(false);
-            setIsPresented(false);
-          }
-        });
-      });
+    if (visible && !isPresented) {
+      setIsPresented(true);
+      return;
     }
-
-    return () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      transition?.stop();
-    };
-  }, [isPanelReady, presentation, transitionProgress, visible]);
+    if (!isPresented) return;
+    function dismiss() {
+      if (visibleRef.current) return;
+      setIsPresented(false);
+      setPanelHeight(0);
+      cachedChildren.current = null;
+    }
+    if (reduceMotion || !isPanelReady) {
+      transitionProgress.setValue(reduceMotion && visible ? 1 : 0);
+      if (!visible) dismiss();
+      return;
+    }
+    const transition = Animated.timing(transitionProgress, {
+      toValue: visible ? 1 : 0,
+      duration: visible && presentation === 'sheet' ? 230 : 160,
+      easing: visible ? Easing.out(Easing.cubic) : Easing.in(Easing.quad),
+      useNativeDriver: true,
+    });
+    transition.start(({ finished }) => {
+      if (finished && !visible) dismiss();
+    });
+    return () => transition.stop();
+  }, [isPanelReady, isPresented, presentation, reduceMotion, transitionProgress, visible]);
 
   const content = visible ? children : cachedChildren.current;
-  const hiddenTranslateY = presentation === 'sheet' ? windowHeight : 16;
-  const panelOpacity = presentation === 'dialog' ? transitionProgress : 1;
+  const hiddenTranslateY = presentation === 'sheet' ? panelHeight : 12;
+  const panelOpacity = presentation === 'dialog' ? transitionProgress : isPanelReady || reduceMotion ? 1 : 0;
+  const CloseIcon = closeLabel === '完成' ? Check : X;
   const panelTranslateY = transitionProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [hiddenTranslateY, 0],
@@ -143,28 +115,35 @@ export function AppSheet({
 
   return (
     <Modal animationType="none" onRequestClose={onClose} statusBarTranslucent transparent visible={isPresented}>
-      <View style={[styles.root, presentation === 'dialog' ? styles.dialogRoot : null]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.root, presentation === 'dialog' ? styles.dialogRoot : null]}
+      >
         <Animated.View pointerEvents="none" style={[styles.backdrop, { opacity: transitionProgress }]} />
         <Pressable
           accessibilityLabel={accessibilityLabel}
-          accessibilityRole="button"
+          accessible={false}
+          importantForAccessibility="no"
           onPress={onClose}
           style={styles.backdropPressTarget}
         />
         <Animated.View
-          onLayout={() => {
-            if (isPanelReadyRef.current) return;
-
-            isPanelReadyRef.current = true;
-            setIsPanelReady(true);
-          }}
-          style={[panelStyle, { opacity: panelOpacity, transform: [{ translateY: panelTranslateY }] }]}
+          accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
+          onLayout={(event) => setPanelHeight(event.nativeEvent.layout.height)}
+          pointerEvents={visible ? 'auto' : 'none'}
+          style={[
+            panelStyle,
+            { opacity: panelOpacity, transform: [{ translateY: reduceMotion ? 0 : panelTranslateY }] },
+          ]}
         >
           {presentation === 'sheet' ? <View style={styles.handle} /> : null}
           <View style={styles.header}>
             <View style={styles.headerCopy}>
               {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-              <Text style={styles.title}>{title}</Text>
+              <Text accessibilityRole="header" style={styles.title}>
+                {title}
+              </Text>
               {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
             </View>
             <Pressable
@@ -173,7 +152,7 @@ export function AppSheet({
               onPress={onClose}
               style={styles.closeButton}
             >
-              <X color={colors.textMuted} size={20} strokeWidth={2} />
+              <CloseIcon color={colors.textMuted} size={18} strokeWidth={2} />
               <Text style={styles.closeText}>{closeLabel}</Text>
             </Pressable>
           </View>
@@ -182,6 +161,7 @@ export function AppSheet({
             <ScrollView
               bounces={false}
               contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+              keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
               style={styles.scroll}
             >
@@ -195,7 +175,7 @@ export function AppSheet({
             <View style={[styles.footer, { paddingBottom: Math.max(24, insets.bottom + 12) }]}>{footer}</View>
           ) : null}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -216,7 +196,7 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 10,
     },
     closeText: { color: colors.textMuted, fontSize: 12, fontWeight: '800' },
-    dialog: { borderRadius: 24, maxHeight: '82%', maxWidth: 360, width: '100%' },
+    dialog: { borderRadius: 24, maxHeight: '82%', maxWidth: 360, paddingTop: 18, width: '100%' },
     dialogRoot: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
     eyebrow: { color: colors.privacy, fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
     footer: {

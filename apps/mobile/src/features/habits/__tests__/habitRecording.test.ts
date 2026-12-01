@@ -6,7 +6,7 @@ import { authSessionContext } from '../../../api/sessionContext';
 import { runMigrations } from '../../../storage/migrations';
 import { listHabitCheckInsPage, saveHabitLevel } from '../../../storage/repositories/habitRepository';
 import { getDailyDataDetails } from '../../data/dailyData';
-import { calculateHabitCompletion, calculateHabitStreak } from '../habitLogic';
+import { calculateHabitCompletion, calculateHabitStreak, calculateRecentHabitStats } from '../habitLogic';
 import { getHabitLevelStandard } from '../habitStandards';
 
 const mocks = vi.hoisted(() => ({ db: vi.fn() }));
@@ -42,6 +42,27 @@ beforeEach(async () => {
 afterEach(() => database.close());
 
 describe('habit recording with no bowel movement', () => {
+  it('counts local calendar days once across the spring and autumn clock changes', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    try {
+      for (const [today, yesterday, time] of [
+        ['2026-03-09', '2026-03-08', '00:15'],
+        ['2026-11-01', '2026-10-31', '23:45'],
+      ]) {
+        const full = { water: 'good', fiber: 'good', movement: 'good', bowel: 'not_today', updatedAt: '' } as const;
+        const now = new Date(`${today}T${time}:00`);
+        const checkIns = [
+          { ...full, date: today },
+          { ...full, date: yesterday },
+        ];
+        expect(calculateHabitStreak(checkIns, now)).toBe(2);
+        expect(calculateRecentHabitStats(checkIns.slice(0, 1), 2, now).totalCompletedItems).toBe(4);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('preserves the state through SQLite reload, editing another field, upload payload and daily details', async () => {
     await saveHabitLevel(date, 'bowel', 'not_today');
     await saveHabitLevel(date, 'water', 'low');

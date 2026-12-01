@@ -1,4 +1,5 @@
 import type { DailyActivitySummary } from '@xiaotidu/contracts';
+import { useIsFocused } from '@react-navigation/native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
@@ -25,26 +26,22 @@ import {
   listDailyActivitySummaries,
 } from '../../data/dailyData';
 import { subscribeToLocalDataChanges } from '../../sync/localDataEvents';
-import { getLocalDateKey } from '../../habits/habitLogic';
+import { useLocalDay } from '../../../navigation/useLocalDay';
 import { createDataStyles } from '../../data/styles/dataStyles';
 import { routes } from '../../../navigation/routes';
 
 export default function TrendsScreen() {
   const router = useRouter();
-  const [summaryReader] = useState(
-    () =>
-      new LocalReadResource<DailyActivitySummary[]>((items) =>
-        items.every(
-          (item) => !item.toilet.sessionCount && !item.training.totalDurationSeconds && !item.habit.completionCount,
-        ),
-      ),
-  );
+  const isFocused = useIsFocused();
+  const [summaryReader] = useState(() => new LocalReadResource<DailyActivitySummary[]>());
   const [detailReader] = useState(() => new LocalReadResource<DailyDataDetails>());
   const summaryState = useSyncExternalStore(summaryReader.subscribe, summaryReader.getSnapshot);
   const detailState = useSyncExternalStore(detailReader.subscribe, detailReader.getSnapshot);
   const token = useAuthStore((state) => state.accessToken);
   const authLoading = useAuthStore((state) => state.isLoading || !state.hasHydrated);
-  const [activeDate, setActiveDate] = useState(getLocalDateKey);
+  const todayKey = useLocalDay();
+  const [selectedDate, setActiveDate] = useState<string | null>(null);
+  const activeDate = selectedDate ?? todayKey;
   const [detailDate, setDetailDate] = useState<string | null>(null);
   const [detailSection, setDetailSection] = useState<DailyDataDetailSection | null>(null);
   const [trendGestureActive, setTrendGestureActive] = useState(false);
@@ -60,7 +57,7 @@ export default function TrendsScreen() {
         return;
       }
       const refresh = () => {
-        void summaryReader.load('overview', () => listDailyActivitySummaries(90));
+        void summaryReader.load(todayKey, () => listDailyActivitySummaries(90));
       };
 
       refresh();
@@ -71,7 +68,7 @@ export default function TrendsScreen() {
       };
       // 身份恢复及 token 更新后需要重新读取当前资料。
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [summaryReader, detailReader, token, authLoading]),
+    }, [summaryReader, detailReader, token, authLoading, todayKey]),
   );
 
   useFocusEffect(
@@ -96,37 +93,40 @@ export default function TrendsScreen() {
     setDetailSection(section);
   };
   const summaryCurrent =
-    !authLoading && summaryState.generation !== null && authSessionContext.isGenerationCurrent(summaryState.generation);
+    !authLoading &&
+    summaryState.key === todayKey &&
+    summaryState.generation !== null &&
+    authSessionContext.isGenerationCurrent(summaryState.generation);
   const detailCurrent =
     !authLoading &&
     detailState.generation !== null &&
     authSessionContext.isGenerationCurrent(detailState.generation) &&
     detailState.key === detailDate;
   const summaries = summaryCurrent ? summaryState.data : null;
-  const today = summaries?.at(-1) ?? emptyDailySummary(getLocalDateKey());
+  const today = summaries?.at(-1) ?? emptyDailySummary(todayKey);
+  const summaryError = summaryCurrent && summaryState.phase === 'error';
+  let summaryNotice = summaries ? null : '正在读取记录…';
+  if (summaryError) {
+    summaryNotice = summaries ? '这次没能更新，先显示上次读到的记录。' : '这次没能读到记录，可以再试一次。';
+  } else if (
+    summaries?.every((item) => !item.toilet.sessionCount && !item.training.sessionCount && !item.habit.completionCount)
+  ) {
+    summaryNotice = '最近 90 天还没有记录。';
+  }
 
   return (
     <Screen scrollEnabled={!trendGestureActive}>
       <PageHeader title="数据回看" />
 
-      {!summaryCurrent || summaryState.phase !== 'ready' ? (
+      {summaryNotice ? (
         <AppCard>
-          <Text
-            accessibilityLiveRegion="polite"
-            style={{ color: summaryCurrent && summaryState.error ? colors.danger : colors.textMuted }}
-          >
-            {!summaryCurrent || summaryState.phase === 'loading'
-              ? summaries
-                ? '正在更新记录…'
-                : '正在读取记录…'
-              : summaryState.phase === 'error'
-                ? `这次没能读到记录。${summaries ? '这里先显示上次读到的记录。' : ''}${summaryState.error ? `（${summaryState.error}）` : ''}`
-                : '最近 90 天还没有记录。'}
+          <Text accessibilityLiveRegion="polite" style={{ color: summaryError ? colors.danger : colors.textMuted }}>
+            {summaryNotice}
           </Text>
-          {summaryCurrent && summaryState.phase === 'error' ? (
+          {summaryError ? (
             <AppButton
               variant="secondary"
-              onPress={() => void summaryReader.load('overview', () => listDailyActivitySummaries(90))}
+              onPress={() => void summaryReader.load(todayKey, () => listDailyActivitySummaries(90))}
             >
               再试一次
             </AppButton>
@@ -140,7 +140,7 @@ export default function TrendsScreen() {
 
           <View style={styles.sectionHeader}>
             <View style={styles.sectionCopy}>
-              <Text style={styles.sectionTitle}>90 天日历</Text>
+              <Text style={styles.sectionTitle}>记录日历</Text>
               <Text style={styles.sectionCaption}>想看看哪天记了什么？点一下日期。</Text>
             </View>
             <View style={styles.privacyPill}>
@@ -151,8 +151,8 @@ export default function TrendsScreen() {
 
           <View style={styles.sectionHeader}>
             <View style={styles.sectionCopy}>
-              <Text style={styles.sectionTitle}>趋势折线</Text>
-              <Text style={styles.sectionCaption}>切换 7、30、90 天，左右滑动查看单日数据</Text>
+              <Text style={styles.sectionTitle}>最近的变化</Text>
+              <Text style={styles.sectionCaption}>左右滑动图表，可以查看每天的记录。</Text>
             </View>
           </View>
           <DataTrendChart
@@ -166,7 +166,8 @@ export default function TrendsScreen() {
       ) : null}
 
       <DailyDataDetailModal
-        date={detailDate}
+        key={authSessionContext.getGeneration()}
+        date={isFocused && !authLoading ? detailDate : null}
         details={detailCurrent ? detailState.data : null}
         loading={!detailCurrent || detailState.phase === 'loading'}
         error={detailCurrent ? detailState.error : null}
@@ -175,8 +176,6 @@ export default function TrendsScreen() {
         }}
         onEditToiletRecord={(id) => {
           detailReader.reset();
-          setDetailDate(null);
-          setDetailSection(null);
           router.push(routes.toiletRecord(id));
         }}
         onClose={() => {

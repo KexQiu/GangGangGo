@@ -162,6 +162,14 @@ export class TrainingClock {
       ? null
       : Math.max(0, this.phaseDurationMs() - this.checkpoint.phaseElapsedMs - this.delta());
   }
+  get nextTickDelay() {
+    const remaining = this.nextBoundaryDelay;
+    if (remaining === null || remaining === 0) return remaining;
+    const countdownTick = remaining - (Math.ceil(remaining / 1000) - 1) * 1000;
+    if (this.phase === 'prepare') return Math.ceil(countdownTick);
+    const elapsed = this.checkpoint.elapsedMs + this.observedDelta();
+    return Math.ceil(Math.min(countdownTick, 1000 - (elapsed % 1000)));
+  }
 
   sample() {
     if (this.paused || this.finished || this.awaitingPrompt) return;

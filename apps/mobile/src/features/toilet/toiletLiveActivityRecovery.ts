@@ -10,7 +10,7 @@ export type ToiletLiveActivityRecoveryDependencies = {
   getElapsedSeconds: (session: ActiveToiletTimerSession) => number;
   readState: () => ToiletLiveActivityRecoveryState;
   reconcile: (session: ActiveToiletTimerSession, elapsedSeconds: number) => Promise<string | null | undefined>;
-  setActivityId: (activityId: string | null) => void;
+  setActivityId: (activityId: string | null) => void | Promise<void>;
   waitUntilHydrated: () => Promise<void>;
 };
 
@@ -26,7 +26,7 @@ export async function recoverToiletLiveActivityState(
     if (!state.isEnabled || !state.session) {
       await dependencies.endAll();
       if (recoveryIdentity !== getRecoveryIdentity(dependencies.readState())) continue;
-      if (state.session?.liveActivityId) dependencies.setActivityId(null);
+      if (state.session?.liveActivityId) await dependencies.setActivityId(null);
       return;
     }
 
@@ -35,7 +35,7 @@ export async function recoverToiletLiveActivityState(
     if (recoveryIdentity !== getRecoveryIdentity(dependencies.readState())) continue;
     if (reconciledActivityId === undefined) return;
     if (reconciledActivityId !== state.session.liveActivityId) {
-      dependencies.setActivityId(reconciledActivityId);
+      await dependencies.setActivityId(reconciledActivityId);
     }
     return;
   }

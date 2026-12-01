@@ -5,9 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authSessionContext } from '../../../api/sessionContext';
 import { runMigrations } from '../../../storage/migrations';
 import { mergeAnonymousProfile } from '../../../storage/profileDataMerge';
-import { getDailyDataDetails, purgeExpiredLocalHealthData } from '../../data/dailyData';
+import {
+  getDailyDataDetails,
+  listDailyActivitySummaries,
+  purgeExpiredLocalHealthData,
+  rebuildRecentDailySummaries,
+} from '../../data/dailyData';
 import { getLocalDateKey } from '../../habits/habitLogic';
 import {
+  createToiletSignalPreset,
+  deleteToiletSignalPreset,
   deleteToiletSession,
   getToiletSession,
   updateToiletSession,
@@ -111,6 +118,36 @@ function switchToB() {
 }
 
 describe('toilet drafts and record correction', () => {
+  it('keeps a newer record when an open editor saves or deletes a stale copy', async () => {
+    const entry = await finish();
+    await savePendingToiletRecord(entry, createToiletRecordDraft(entry.record));
+    const original = (await getToiletSession(timer.id))!;
+    await updateToiletSession({ ...original, discomfort: true }, { original });
+    const outbox = count('data_sync_outbox');
+    await expect(updateToiletSession({ ...original, durationSeconds: 60 }, { original })).rejects.toThrow('在别处改动');
+    await expect(deleteToiletSession(timer.id, { original })).rejects.toThrow('在别处改动');
+    expect(count('data_sync_outbox')).toBe(outbox);
+    const latest = (await getToiletSession(timer.id))!;
+    expect(latest).toMatchObject({ discomfort: true, durationSeconds: original.durationSeconds });
+    await deleteToiletSession(timer.id, { original: latest });
+    await expect(updateToiletSession(latest, { original: latest })).rejects.toThrow('在别处改动');
+    expect((await getDailyDataDetails(getLocalDateKey(endedAt))).summary.toilet.sessionCount).toBe(0);
+  });
+
+  it('only syncs a preset removal once and rejects a confirmation left open across an account switch', async () => {
+    const signal = await createToiletSignalPreset('忙了一天');
+    const generation = authSessionContext.getGeneration();
+    await deleteToiletSignalPreset(signal.id, { generation });
+    const outbox = count('data_sync_outbox');
+    await deleteToiletSignalPreset(signal.id, { generation });
+    await deleteToiletSignalPreset('missing');
+    expect(count('data_sync_outbox')).toBe(outbox);
+    switchToB();
+    await expect(deleteToiletSignalPreset(signal.id, { generation })).rejects.toMatchObject({
+      code: 'session_changed',
+    });
+    expect(count('data_sync_outbox')).toBe(outbox);
+  });
   it('durably ends a timer once, preserving actual end time and excluding pauses', async () => {
     const first = finishToiletTimer(timer.id, endedAt);
     const second = finishToiletTimer(timer.id, new Date(2026, 8, 29, 0, 9));
@@ -277,6 +314,26 @@ describe('toilet drafts and record correction', () => {
     useToiletTimerSessionStore.setState({ session: { ...timer } });
     await recoverCompletedToiletTimer();
     expect(useToiletTimerSessionStore.getState().session).toBeNull();
+  });
+
+  it('keeps an edited record on its original date when it was recorded in another time zone', async () => {
+    const entry = await finish();
+    await savePendingToiletRecord(entry, createToiletRecordDraft(entry.record));
+    const originalDate = '2026-09-29';
+    const now = new Date(2026, 8, 29, 12);
+    database.prepare('UPDATE toilet_sessions SET local_date = ? WHERE id = ?').run(originalDate, timer.id);
+    await rebuildRecentDailySummaries(2, now);
+    const saved = (await getToiletSession(timer.id))!;
+
+    await updateToiletSession({ ...saved, durationSeconds: 300 });
+
+    const summaries = await listDailyActivitySummaries(2, now);
+    expect(summaries.map((day) => [day.date, day.toilet.totalDurationSeconds])).toEqual([
+      [getLocalDateKey(endedAt), 0],
+      [originalDate, 300],
+    ]);
+    const mutation = database.prepare('SELECT payload_json FROM data_sync_outbox ORDER BY sequence DESC LIMIT 1').get();
+    expect(JSON.parse(String(mutation?.payload_json))).toMatchObject({ localDate: originalDate, durationSeconds: 300 });
   });
 
   it('rolls back a draft when the account changes while its creation is in flight', async () => {

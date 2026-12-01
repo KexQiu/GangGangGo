@@ -1,12 +1,12 @@
 import { AlertTriangle, Info, Smile } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, VirtualizedList, Text, View } from 'react-native';
 
 import { AppButton } from '../../../components/AppButton';
 import { AppCard } from '../../../components/AppCard';
 import { AppSheet } from '../../../components/AppSheet';
 import { useAppTheme } from '../../../theme/themeProvider';
-import { DURATION_WHEEL_ROW_HEIGHT, durationSecondOptions } from '../toiletRecordForm.constants';
+import { DURATION_WHEEL_ROW_HEIGHT } from '../toiletRecordForm.constants';
 import { formatToiletDuration } from '../toiletLogic';
 import { createToiletRecordFormStyles } from '../styles/toiletRecordFormStyles';
 
@@ -81,7 +81,7 @@ export function PrioritySignalChoice({
 
 export function DurationPickerSheet({
   error,
-  minuteOptions,
+  maxMinutes,
   minutes,
   onClose,
   onConfirm,
@@ -91,7 +91,7 @@ export function DurationPickerSheet({
   visible,
 }: {
   error: string | null;
-  minuteOptions: number[];
+  maxMinutes: number;
   minutes: number;
   onClose: () => void;
   onConfirm: (minutes: number, seconds: number) => void;
@@ -106,11 +106,11 @@ export function DurationPickerSheet({
   const [previewSeconds, setPreviewSeconds] = useState(seconds);
 
   useEffect(() => {
-    if (!visible) return;
-
-    setPreviewMinutes(minutes);
-    setPreviewSeconds(seconds);
-  }, [minutes, seconds, visible]);
+    if (visible) setPreviewMinutes(minutes);
+  }, [minutes, visible]);
+  useEffect(() => {
+    if (visible) setPreviewSeconds(seconds);
+  }, [seconds, visible]);
 
   return (
     <AppSheet
@@ -126,14 +126,13 @@ export function DurationPickerSheet({
     >
       <View style={styles.durationPickerReadout}>
         <Text style={styles.durationPickerValue}>{formatToiletDuration(previewMinutes * 60 + previewSeconds)}</Text>
-        <Text style={styles.durationPickerCaption}>分钟和秒数可分别调整</Text>
       </View>
       <View style={styles.durationWheelRow}>
         <DurationWheel
           label="分钟"
           onChange={onMinutesChange}
           onPreviewChange={setPreviewMinutes}
-          options={minuteOptions}
+          maximum={maxMinutes}
           value={minutes}
           visible={visible}
         />
@@ -141,7 +140,7 @@ export function DurationPickerSheet({
           label="秒"
           onChange={onSecondsChange}
           onPreviewChange={setPreviewSeconds}
-          options={durationSecondOptions}
+          maximum={59}
           value={seconds}
           visible={visible}
         />
@@ -159,23 +158,22 @@ function DurationWheel({
   label,
   onChange,
   onPreviewChange,
-  options,
+  maximum,
   value,
   visible,
 }: {
   label: string;
   onChange: (value: number) => void;
   onPreviewChange: (value: number) => void;
-  options: number[];
+  maximum: number;
   value: number;
   visible: boolean;
 }) {
   const { colors } = useAppTheme();
   const styles = createToiletRecordFormStyles(colors);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<VirtualizedList<number>>(null);
   const displayedValueRef = useRef(value);
   const [displayedValue, setDisplayedValue] = useState(value);
-  const selectedIndex = Math.max(0, options.indexOf(value));
 
   useEffect(() => {
     if (!visible) return;
@@ -183,15 +181,14 @@ function DurationWheel({
     displayedValueRef.current = value;
     setDisplayedValue(value);
     const animationFrame = requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({ animated: false, y: selectedIndex * DURATION_WHEEL_ROW_HEIGHT });
+      scrollRef.current?.scrollToOffset({ animated: false, offset: value * DURATION_WHEEL_ROW_HEIGHT });
     });
 
     return () => cancelAnimationFrame(animationFrame);
-  }, [selectedIndex, value, visible]);
+  }, [value, visible]);
 
   function getValueForOffset(offsetY: number): number {
-    const nextIndex = Math.min(options.length - 1, Math.max(0, Math.round(offsetY / DURATION_WHEEL_ROW_HEIGHT)));
-    return options[nextIndex];
+    return Math.min(maximum, Math.max(0, Math.round(offsetY / DURATION_WHEEL_ROW_HEIGHT)));
   }
 
   function updatePreview(offsetY: number) {
@@ -210,8 +207,7 @@ function DurationWheel({
   }
 
   function adjustBy(amount: number) {
-    const nextIndex = Math.min(options.length - 1, Math.max(0, selectedIndex + amount));
-    const nextValue = options[nextIndex];
+    const nextValue = Math.min(maximum, Math.max(0, displayedValueRef.current + amount));
     displayedValueRef.current = nextValue;
     setDisplayedValue(nextValue);
     onPreviewChange(nextValue);
@@ -222,6 +218,7 @@ function DurationWheel({
     <View style={styles.durationWheelColumn}>
       <Text style={styles.durationWheelLabel}>{label}</Text>
       <View
+        accessible
         accessibilityActions={[
           { label: `增加${label}`, name: 'increment' },
           { label: `减少${label}`, name: 'decrement' },
@@ -229,8 +226,8 @@ function DurationWheel({
         accessibilityLabel={`${label}滚轮，当前 ${formatWheelValue(displayedValue)} ${label}`}
         accessibilityRole="adjustable"
         accessibilityValue={{
-          max: options.at(-1),
-          min: options[0],
+          max: maximum,
+          min: 0,
           now: displayedValue,
           text: `${formatWheelValue(displayedValue)} ${label}`,
         }}
@@ -238,7 +235,21 @@ function DurationWheel({
         style={styles.durationWheelViewport}
       >
         <View pointerEvents="none" style={styles.durationWheelSelection} />
-        <ScrollView
+        <VirtualizedList<number>
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          data={maximum}
+          getItem={(_, index) => index}
+          getItemCount={(max: number) => max + 1}
+          getItemLayout={(_, index) => ({
+            index,
+            length: DURATION_WHEEL_ROW_HEIGHT,
+            offset: index * DURATION_WHEEL_ROW_HEIGHT,
+          })}
+          initialNumToRender={9}
+          initialScrollIndex={value}
+          keyExtractor={String}
+          windowSize={3}
           bounces={false}
           contentContainerStyle={styles.durationWheelContent}
           decelerationRate="fast"
@@ -250,12 +261,11 @@ function DurationWheel({
           overScrollMode="never"
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
-          snapToAlignment="center"
+          snapToAlignment="start"
           snapToInterval={DURATION_WHEEL_ROW_HEIGHT}
           ref={scrollRef}
-        >
-          {options.map((option) => (
-            <View key={option} style={styles.durationWheelItem}>
+          renderItem={({ item: option }) => (
+            <View style={styles.durationWheelItem}>
               <Text
                 style={[
                   styles.durationWheelValue,
@@ -265,8 +275,8 @@ function DurationWheel({
                 {formatWheelValue(option)}
               </Text>
             </View>
-          ))}
-        </ScrollView>
+          )}
+        />
       </View>
     </View>
   );

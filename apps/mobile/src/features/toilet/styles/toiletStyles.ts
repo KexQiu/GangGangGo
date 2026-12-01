@@ -77,6 +77,7 @@ export function createStyles(colors: ThemeColors, stage: ToiletTimerStage) {
     timerText: {
       color: colors.text,
       fontSize: 54,
+      fontVariant: ['tabular-nums'],
       fontWeight: '800',
       letterSpacing: 0,
     },
@@ -93,23 +94,6 @@ export function createStyles(colors: ThemeColors, stage: ToiletTimerStage) {
       fontWeight: '600',
       lineHeight: 21,
       textAlign: 'center',
-    },
-    warningCard: {
-      backgroundColor: accentSoft,
-      borderColor: accentColor,
-      padding: 18,
-    },
-    warningTitle: {
-      color: colors.text,
-      fontSize: 15,
-      fontWeight: '800',
-      marginBottom: 8,
-    },
-    warningText: {
-      color: colors.textMuted,
-      fontSize: 13,
-      fontWeight: '600',
-      lineHeight: 20,
     },
     actions: {
       flexDirection: 'row',

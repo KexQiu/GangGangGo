@@ -17,82 +17,56 @@ export type ActiveToiletTimerSession = {
 };
 
 type ToiletTimerSessionState = {
-  clearSession: () => void;
-  pauseSession: (elapsedSeconds: number) => void;
-  resumeSession: () => void;
+  clearSession: () => Promise<void>;
+  pauseSession: (elapsedSeconds: number) => Promise<void>;
+  resumeSession: () => Promise<void>;
   session: ActiveToiletTimerSession | null;
-  setLiveActivityId: (activityId: string | null) => void;
-  startSession: (startedAt: string) => void;
+  setLiveActivityId: (activityId: string | null) => Promise<void>;
+  startSession: (startedAt: string) => Promise<string | null>;
 };
 
 export const useToiletTimerSessionStore = create<ToiletTimerSessionState>()(
   persist(
-    (set, get) => ({
-      clearSession: () => {
-        if (!get().session) return;
-        set({ session: null });
-        notifyLocalDataChanged();
+    (_set, get) => ({
+      clearSession: async () => {
+        const { session } = get();
+        if (session) await persistTimerSession(session, null);
       },
-      pauseSession: (elapsedSeconds) => {
-        if (!get().session) return;
-        set((state) => {
-          if (!state.session) return state;
-
-          return {
-            session: {
-              ...state.session,
-              baseElapsedSeconds: Math.max(0, Math.floor(elapsedSeconds)),
-              isPaused: true,
-              lastResumedAt: null,
-            },
-          };
+      pauseSession: async (elapsedSeconds) => {
+        const { session } = get();
+        if (!session || session.isPaused) return;
+        await persistTimerSession(session, {
+          ...session,
+          baseElapsedSeconds: Math.max(0, Math.floor(elapsedSeconds)),
+          isPaused: true,
+          lastResumedAt: null,
         });
-        notifyLocalDataChanged();
       },
-      resumeSession: () => {
-        if (!get().session) return;
-        set((state) => {
-          if (!state.session) return state;
-
-          return {
-            session: {
-              ...state.session,
-              isPaused: false,
-              lastResumedAt: new Date().toISOString(),
-            },
-          };
-        });
-        notifyLocalDataChanged();
+      resumeSession: async () => {
+        const { session } = get();
+        if (!session?.isPaused) return;
+        await persistTimerSession(session, { ...session, isPaused: false, lastResumedAt: new Date().toISOString() });
       },
       session: null,
-      setLiveActivityId: (activityId) => {
-        if (!get().session) return;
-        set((state) => {
-          if (!state.session) return state;
-
-          return {
-            session: {
-              ...state.session,
-              liveActivityId: activityId,
-            },
-          };
-        });
-        notifyLocalDataChanged();
+      setLiveActivityId: async (activityId) => {
+        const { session } = get();
+        if (session && session.liveActivityId !== activityId)
+          await persistTimerSession(session, { ...session, liveActivityId: activityId });
       },
-      startSession: (startedAt) => {
+      startSession: async (startedAt) => {
+        if (get().session) return null;
         const owner = authSessionContext.current();
-        set({
-          session: {
-            owner: owner ? { userId: owner.userId, profileId: owner.profileId } : null,
-            id: `timer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
-            baseElapsedSeconds: 0,
-            isPaused: false,
-            lastResumedAt: startedAt,
-            liveActivityId: null,
-            startedAt,
-          },
+        const id = `timer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        await persistTimerSession(null, {
+          owner: owner ? { userId: owner.userId, profileId: owner.profileId } : null,
+          id,
+          baseElapsedSeconds: 0,
+          isPaused: false,
+          lastResumedAt: startedAt,
+          liveActivityId: null,
+          startedAt,
         });
-        notifyLocalDataChanged();
+        return id;
       },
     }),
     {
@@ -104,6 +78,10 @@ export const useToiletTimerSessionStore = create<ToiletTimerSessionState>()(
     },
   ),
 );
+
+export function ownsToiletTimer(session: ActiveToiletTimerSession, owner = authSessionContext.current()): boolean {
+  return session.owner?.userId === owner?.userId && session.owner?.profileId === owner?.profileId;
+}
 
 export function getActiveToiletTimerElapsedSeconds(session: ActiveToiletTimerSession | null, now = new Date()): number {
   if (!session) {
@@ -138,6 +116,10 @@ export async function persistWatchTimerAction(
         : previous.isPaused
           ? { ...previous, isPaused: false, lastResumedAt: new Date().toISOString() }
           : previous;
+  await persistTimerSession(previous, next);
+}
+
+async function persistTimerSession(previous: ActiveToiletTimerSession | null, next: ActiveToiletTimerSession | null) {
   try {
     // persist middleware 的 setState 返回实际的 storage.setItem Promise。
     await useToiletTimerSessionStore.setState({ session: next });

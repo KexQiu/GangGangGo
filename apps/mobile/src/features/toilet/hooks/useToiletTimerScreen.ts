@@ -6,6 +6,7 @@ import { showToast } from '../../../components/toast/AppToast';
 import { authSessionContext } from '../../../api/sessionContext';
 import { useAuthStore } from '../../account/authStore';
 import { finishToiletTimer, recoverCompletedToiletTimer } from '../toiletDraftService';
+import { startToiletTimer } from '../startToiletTimer';
 
 import { useAppSettingsStore } from '../../settings/appSettingsStore';
 import { getToiletStageCopy, getToiletTimerStage } from '../toiletLogic';
@@ -13,19 +14,14 @@ import {
   endToiletLiveActivity,
   pauseToiletLiveActivity,
   resumeToiletLiveActivity,
-  startToiletLiveActivity,
   syncToiletLiveActivity,
 } from '../toiletLiveActivity';
 import {
   getActiveToiletTimerElapsedSeconds,
+  ownsToiletTimer,
   type ActiveToiletTimerSession,
   useToiletTimerSessionStore,
 } from '../toiletTimerSessionStore';
-import {
-  cancelToiletStageNotifications,
-  ensureToiletStageNotificationPermission,
-  syncToiletStageNotifications,
-} from '../toiletStageNotificationService';
 import {
   playToiletStageSound,
   stopToiletStageSound,
@@ -47,14 +43,12 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
   const [isFinishing, setIsFinishing] = useState(false);
   const finishing = useRef(false);
   const authLoading = useAuthStore((state) => state.isLoading || !state.hasHydrated);
-  const session = useToiletTimerSessionStore((state) => state.session);
-  const startSession = useToiletTimerSessionStore((state) => state.startSession);
+  const deviceSession = useToiletTimerSessionStore((state) => state.session);
+  const otherTimer = !authLoading && deviceSession !== null && !ownsToiletTimer(deviceSession);
+  const session = authLoading || otherTimer ? null : deviceSession;
   const pauseSession = useToiletTimerSessionStore((state) => state.pauseSession);
   const resumeSession = useToiletTimerSessionStore((state) => state.resumeSession);
   const clearSession = useToiletTimerSessionStore((state) => state.clearSession);
-  const setLiveActivityId = useToiletTimerSessionStore((state) => state.setLiveActivityId);
-  const toiletLiveActivityEnabled = useAppSettingsStore((state) => state.toiletLiveActivityEnabled);
-  const toiletStageNotificationEnabled = useAppSettingsStore((state) => state.toiletStageNotificationEnabled);
   const toiletStageSoundEnabled = useAppSettingsStore((state) => state.toiletStageSoundEnabled);
   const gentleWarningSoundPlayer = useAudioPlayer(TOILET_STAGE_SOUND_SOURCES.gentle_warning, {
     downloadFirst: true,
@@ -89,14 +83,12 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const activeSessionRef = useRef<string | null>(null);
   const sessionRef = useRef<ActiveToiletTimerSession | null>(session);
-  const notificationsEnabledRef = useRef(toiletStageNotificationEnabled);
   const elapsedSeconds = getActiveToiletTimerElapsedSeconds(session);
   const isPaused = session?.isPaused ?? false;
   const stage = getToiletTimerStage(elapsedSeconds);
   const hasStarted = Boolean(session);
 
   sessionRef.current = session;
-  notificationsEnabledRef.current = toiletStageNotificationEnabled;
 
   useEffect(() => () => stopToiletStageSound(soundPlayers), [soundPlayers]);
   useEffect(() => {
@@ -134,7 +126,6 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
           currentElapsedSeconds,
           currentSession?.isPaused ?? false,
         );
-        void cancelToiletStageNotifications();
         lastStageRef.current = getToiletTimerStage(currentElapsedSeconds);
         setTick((current) => current + 1);
         return;
@@ -143,18 +134,11 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
       if (wasActive && currentSession) {
         const currentElapsedSeconds = getActiveToiletTimerElapsedSeconds(currentSession);
         void syncToiletLiveActivity(currentSession.liveActivityId, currentElapsedSeconds, currentSession.isPaused);
-        if (!currentSession.isPaused && notificationsEnabledRef.current) {
-          void syncToiletStageNotifications(currentElapsedSeconds);
-        }
       }
     });
 
     return () => subscription.remove();
   }, []);
-
-  useEffect(() => {
-    if (!toiletStageNotificationEnabled) void cancelToiletStageNotifications();
-  }, [toiletStageNotificationEnabled]);
 
   useEffect(() => {
     if (activeSessionRef.current !== (session?.startedAt ?? null)) {
@@ -175,25 +159,15 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
 
     void Haptics.notificationAsync(
       stage === 'severe_warning' ? Haptics.NotificationFeedbackType.Error : Haptics.NotificationFeedbackType.Warning,
-    );
+    ).catch(() => undefined);
     if (toiletStageSoundEnabled) void playToiletStageSound(stage, soundPlayers);
   }, [hasStarted, session?.startedAt, soundPlayers, stage, toiletStageSoundEnabled]);
 
   async function startTimer() {
-    const startedAt = new Date().toISOString();
-    startSession(startedAt);
-    lastStageRef.current = getToiletTimerStage(0);
-    void Haptics.selectionAsync();
-    void cancelToiletStageNotifications();
-    if (toiletStageNotificationEnabled) void ensureToiletStageNotificationPermission();
-    if (!toiletLiveActivityEnabled) return;
-
-    const activityId = await startToiletLiveActivity(startedAt, 0);
-    const currentSession = useToiletTimerSessionStore.getState().session;
-    if (currentSession?.startedAt === startedAt && activityId) {
-      setLiveActivityId(activityId);
-    } else if (activityId) {
-      await endToiletLiveActivity(activityId, 0);
+    try {
+      await startToiletTimer();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '没能开始计时，请再试一次。', { type: 'error' });
     }
   }
 
@@ -205,7 +179,6 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
       const generation = authSessionContext.captureLocalGeneration();
       const draftId = await finishToiletTimer(session.id, new Date());
       stopToiletStageSound(soundPlayers);
-      void cancelToiletStageNotifications();
       void endToiletLiveActivity(session.liveActivityId, elapsedSeconds);
       authSessionContext.assertGeneration(generation);
       if (draftId) onComplete({ draftId });
@@ -218,52 +191,86 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
     }
   }
 
-  function discardTimer() {
-    if (session) void endToiletLiveActivity(session.liveActivityId, elapsedSeconds);
-    stopToiletStageSound(soundPlayers);
-    void cancelToiletStageNotifications();
-    clearSession();
-    onDiscard();
-  }
-
-  function confirmDiscardTimer() {
-    if (finishing.current) return;
-    const wasPaused = session?.isPaused ?? false;
-    const activityId = session?.liveActivityId ?? null;
-    const pausedElapsedSeconds = elapsedSeconds;
-    if (!wasPaused) {
-      pauseSession(pausedElapsedSeconds);
-      void pauseToiletLiveActivity(activityId, pausedElapsedSeconds);
-      void cancelToiletStageNotifications();
+  async function confirmDiscardTimer() {
+    if (finishing.current || !deviceSession || authLoading) return;
+    const generation = authSessionContext.getGeneration();
+    const currentTimer = () => {
+      const current = useToiletTimerSessionStore.getState().session;
+      return authSessionContext.isGenerationCurrent(generation) && current?.id === deviceSession.id ? current : null;
+    };
+    const current = currentTimer();
+    if (!current) return;
+    const pausedByDialog = !otherTimer && !current.isPaused;
+    const pausedElapsedSeconds = getActiveToiletTimerElapsedSeconds(current);
+    if (pausedByDialog) {
+      try {
+        await pauseSession(pausedElapsedSeconds);
+      } catch {
+        showToast('没能暂停这次计时，请再试一次。', { type: 'error' });
+        return;
+      }
+      if (!currentTimer()) return;
+      void pauseToiletLiveActivity(current.liveActivityId, pausedElapsedSeconds);
     }
 
-    Alert.alert('这次不记了？', '放弃后不会保存本次记录，就当小本本没翻开。', [
+    Alert.alert('放弃这次计时？', '这段时间不会记进小账本。', [
       {
         onPress: () => {
-          if (!wasPaused) {
-            resumeSession();
-            void resumeToiletLiveActivity(activityId, pausedElapsedSeconds);
+          const latest = currentTimer();
+          if (pausedByDialog && latest?.isPaused) {
+            void resumeSession()
+              .then(() => {
+                if (currentTimer())
+                  void resumeToiletLiveActivity(latest.liveActivityId, getActiveToiletTimerElapsedSeconds(latest));
+              })
+              .catch(() => showToast('计时仍在暂停，点「继续」可以再试一次。', { type: 'error' }));
           }
         },
         style: 'cancel',
-        text: '继续营业',
+        text: '保留计时',
       },
-      { onPress: discardTimer, style: 'destructive', text: '不记了' },
+      {
+        onPress: async () => {
+          const latest = currentTimer();
+          if (!latest) return;
+          try {
+            await clearSession();
+          } catch {
+            showToast('这次计时还在，请再试一次。', { type: 'error' });
+            return;
+          }
+          void endToiletLiveActivity(latest.liveActivityId, getActiveToiletTimerElapsedSeconds(latest));
+          stopToiletStageSound(soundPlayers);
+          if (authSessionContext.isGenerationCurrent(generation)) onDiscard();
+        },
+        style: 'destructive',
+        text: '放弃计时',
+      },
     ]);
   }
 
-  function togglePause() {
-    if (!session || finishing.current) return;
-    const currentElapsedSeconds = elapsedSeconds;
-    void Haptics.selectionAsync();
-    if (session.isPaused) {
-      resumeSession();
-      void resumeToiletLiveActivity(session.liveActivityId, currentElapsedSeconds);
+  async function togglePause() {
+    const current = useToiletTimerSessionStore.getState().session;
+    if (
+      !session ||
+      current?.id !== session.id ||
+      current.isPaused !== session.isPaused ||
+      !ownsToiletTimer(current) ||
+      finishing.current
+    )
       return;
+    const currentElapsedSeconds = getActiveToiletTimerElapsedSeconds(current);
+    void Haptics.selectionAsync().catch(() => undefined);
+    try {
+      if (current.isPaused) await resumeSession();
+      else await pauseSession(currentElapsedSeconds);
+      const latest = useToiletTimerSessionStore.getState().session;
+      if (latest?.id !== current.id || latest.isPaused === current.isPaused) return;
+      if (latest.isPaused) void pauseToiletLiveActivity(latest.liveActivityId, currentElapsedSeconds);
+      else void resumeToiletLiveActivity(latest.liveActivityId, currentElapsedSeconds);
+    } catch {
+      showToast('计时状态没能保存，请再试一次。', { type: 'error' });
     }
-    pauseSession(currentElapsedSeconds);
-    void cancelToiletStageNotifications();
-    void pauseToiletLiveActivity(session.liveActivityId, currentElapsedSeconds);
   }
 
   return {
@@ -271,6 +278,8 @@ export function useToiletTimerScreen({ onComplete, onDiscard }: ToiletTimerScree
     elapsedSeconds,
     endTimer,
     hasStarted,
+    authLoading,
+    otherTimer,
     isPaused,
     isFinishing,
     stage,

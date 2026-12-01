@@ -24,29 +24,37 @@ export function ReminderSetupPrompt({ onPress }: ReminderSetupPromptProps) {
       </View>
       <View style={styles.rowCopy}>
         <Text style={styles.reminderPromptTitle}>小暗号还没安排</Text>
-        <Text style={styles.reminderPromptText}>想提醒自己练一组，或者起来走走？可以设个小暗号。</Text>
+        <Text style={styles.reminderPromptText}>给练习或起身走动设个提醒。</Text>
       </View>
-      <View style={styles.reminderPromptCta}>
-        <Text style={styles.reminderPromptCtaText}>去安排</Text>
-      </View>
+      <ChevronRight color={colors.privacy} size={19} strokeWidth={2.4} />
     </PressableScale>
   );
 }
 
 type ToiletPriorityCardProps = {
+  disabled: boolean;
+  status: 'idle' | 'running' | 'paused' | 'other';
   onPress: () => void;
 };
 
-export function ToiletPriorityCard({ onPress }: ToiletPriorityCardProps) {
+const timerCopy = {
+  idle: { button: '开始计时', hint: '办完就点「收工」，不用等提醒。' },
+  running: { button: '回到计时', hint: '这次还在计时，办完就可以收工。' },
+  paused: { button: '查看已暂停的计时', hint: '计时停在刚才，可以接着计，也可以收工。' },
+  other: { button: '查看计时', hint: '这台设备上还有一次未结束的计时。' },
+};
+
+export function ToiletPriorityCard({ disabled, status, onPress }: ToiletPriorityCardProps) {
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
+  const { button, hint } = timerCopy[status];
 
   return (
     <AppCard style={styles.toiletPriorityCard}>
       <View style={styles.heroTop}>
         <View style={styles.heroCopy}>
           <Text style={styles.heroTitle}>蹲会儿</Text>
-          <Text style={styles.mutedText}>正事办完就撤。</Text>
+          <Text style={styles.mutedText}>{hint}</Text>
         </View>
         <View style={styles.toiletRing}>
           <View style={styles.toiletRingInner}>
@@ -54,12 +62,8 @@ export function ToiletPriorityCard({ onPress }: ToiletPriorityCardProps) {
           </View>
         </View>
       </View>
-      <AppButton
-        accessibilityHint="开始后会计时，并在 5 分钟后提醒你看一眼时间。"
-        accessibilityLabel="蹲会儿，开始计时"
-        onPress={onPress}
-      >
-        开始计时
+      <AppButton accessibilityLabel={`蹲会儿，${button}`} disabled={disabled} onPress={onPress}>
+        {button}
       </AppButton>
     </AppCard>
   );
@@ -93,7 +97,7 @@ export function TrainingQuickStartCard({ completedCount, recordCount, onPress, t
           菊花抬 <Text style={styles.trainingProgress}>{progressLabel}</Text>
         </Text>
         <Text style={styles.trainingDescription}>
-          {isComplete ? '今天已经记到目标组数了，不用再凑次数。' : '先看看自己适不适合练。记录目标只用来记数。'}
+          {isComplete ? '今天的目标已经记满了，可以歇会儿。' : '先看看动作说明，再选适合自己的节奏。'}
         </Text>
       </View>
       <ChevronRight color={colors.textSubtle} size={19} strokeWidth={2.4} />

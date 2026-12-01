@@ -11,7 +11,7 @@ export function startReminderLifecycle() {
   let lastCalendarKey = calendarKey();
   function refresh(force = false) {
     const state = useReminderStore.getState();
-    if (!state.hasHydrated || state.isSyncing) return;
+    if (!state.hasHydrated || (!force && state.isSyncing)) return;
     const key = calendarKey();
     if (force || key !== lastCalendarKey || (state.nextReminderAt !== null && state.nextReminderAt <= Date.now())) {
       lastCalendarKey = key;

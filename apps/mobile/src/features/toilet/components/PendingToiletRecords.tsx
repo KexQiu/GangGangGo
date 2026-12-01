@@ -10,6 +10,7 @@ import { useAuthStore } from '../../account/authStore';
 import { subscribeToLocalDataChanges } from '../../sync/localDataEvents';
 import { listPendingToiletRecords, type PendingToiletRecord } from '../toiletDraftService';
 import { formatToiletDuration } from '../toiletLogic';
+import { authSessionContext } from '../../../api/sessionContext';
 
 export function PendingToiletRecords() {
   const { colors } = useAppTheme();
@@ -53,19 +54,20 @@ export function PendingToiletRecords() {
   if (authLoading) return null;
   if (error)
     return (
-      <AppCard>
-        <Text style={{ color: colors.danger }}>{error}</Text>
+      <AppCard style={{ gap: 10, marginBottom: 12 }}>
+        <Text style={{ color: colors.danger }}>上次留下的草稿没能读出来。</Text>
         <AppButton variant="secondary" onPress={() => setRetry((value) => value + 1)}>
           重新读取草稿
         </AppButton>
       </AppCard>
     );
-  if (!entries.length) return null;
+  const currentEntries = entries.filter((entry) => authSessionContext.isGenerationCurrent(entry.generation));
+  if (!currentEntries.length) return null;
   return (
-    <AppCard>
+    <AppCard style={{ gap: 10, marginBottom: 12 }}>
       <Text style={{ color: colors.text, fontSize: 17, fontWeight: '800' }}>待补充的记录</Text>
-      <Text style={{ color: colors.textMuted }}>草稿尚未计入统计，也不会上传。保存后才成为正式记录。</Text>
-      {entries.map(({ record }) => (
+      <Text style={{ color: colors.textMuted }}>草稿只在这台设备上。填好并保存后，就能在数据页看到了。</Text>
+      {currentEntries.map(({ record }) => (
         <View key={record.id} style={{ gap: 8 }}>
           <Text style={{ color: colors.textMuted }}>
             {new Date(record.endedAt).toLocaleString()} · {formatToiletDuration(record.durationSeconds)}

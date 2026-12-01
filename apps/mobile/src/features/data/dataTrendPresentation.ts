@@ -83,7 +83,14 @@ export function formatTrendValue(value: number | null, category: TrendCategory) 
   if (value === null) return '无记录';
   if (category === 'habit') return `${Math.round(value)}/4 项`;
   if (category === 'training') return `${Math.round(value)} 组`;
-  return `${value.toFixed(value < 10 ? 1 : 0)} 分钟`;
+  return formatRecordedDuration(Math.round(value * 60));
+}
+
+export function formatRecordedDuration(seconds: number) {
+  if (seconds < 60) return `${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  const remaining = seconds % 60;
+  return remaining === 0 ? `${minutes} 分钟` : `${minutes} 分 ${remaining} 秒`;
 }
 
 export function trendMetricLabel(category: TrendCategory) {

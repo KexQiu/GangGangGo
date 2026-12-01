@@ -49,6 +49,8 @@ export function Screen({
       {fixedTopBar ? <View style={styles.fixedTopBar}>{fixedTopBar}</View> : null}
       <ScrollView
         automaticallyAdjustContentInsets={false}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, contentStyle]}
         scrollEnabled={scrollEnabled}
         showsVerticalScrollIndicator={false}

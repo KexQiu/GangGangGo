@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { ChevronRight, Droplets, Footprints, Leaf, ListChecks } from 'lucide-react-native';
-import { type ComponentType, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { type ComponentType, useRef, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { SquatIcon } from '../../components/icons/SquatIcon';
 import type { AppIconProps } from '../../components/icons/iconTypes';
@@ -14,6 +14,8 @@ import { PressableScale } from '../../components/feedback/PressableScale';
 import { SuccessBurst } from '../../components/feedback/SuccessBurst';
 import { routes } from '../../navigation/routes';
 import { useAppTheme } from '../../theme/themeProvider';
+import { useAuthStore } from '../account/authStore';
+import { HabitLoadingCard } from './HabitLoadingCard';
 import {
   calculateHabitCompletion,
   calculateHabitStreak,
@@ -55,79 +57,61 @@ const quickHabitItems: Array<{
 ];
 
 type HabitQuickCheckInCardProps = {
+  today: string;
   compact?: boolean;
   showDetailsButton?: boolean;
 };
 
-export function HabitQuickCheckInCard({ compact = false, showDetailsButton = true }: HabitQuickCheckInCardProps) {
+export function HabitQuickCheckInCard({
+  compact = false,
+  showDetailsButton = true,
+  today,
+}: HabitQuickCheckInCardProps) {
   const router = useRouter();
   const clearHabitLevel = useHabitStore((state) => state.clearHabitLevel);
   const checkIns = useHabitStore((state) => state.checkIns);
   const setHabitLevel = useHabitStore((state) => state.setHabitLevel);
-  const today = getLocalDateKey();
+  const ready = useHabitStore((state) => state.hasHydrated);
+  const authReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
   const todayCheckIn = getHabitCheckInForDate(checkIns, today) ?? createEmptyHabitCheckIn(today);
   const completion = calculateHabitCompletion(todayCheckIn);
   const streak = calculateHabitStreak(checkIns);
   const recentStats = calculateRecentHabitStats(checkIns);
   const { colors } = useAppTheme();
+  const { width, fontScale } = useWindowDimensions();
   const styles = createStyles(colors, compact);
   const [burstKey, setBurstKey] = useState(0);
-  const [justCompleted, setJustCompleted] = useState(false);
   const savingKeys = useRef(new Set<HabitKey>());
-  const justCompletedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(
-    () => () => {
-      if (justCompletedTimerRef.current) clearTimeout(justCompletedTimerRef.current);
-    },
-    [],
-  );
+  if (!ready || !authReady) return <HabitLoadingCard />;
 
   async function handleQuickAction(key: HabitKey) {
     if (savingKeys.current.has(key)) return;
     savingKeys.current.add(key);
     try {
-      const activeLevel = todayCheckIn[key];
+      const date = getLocalDateKey();
+      const activeLevel = getHabitCheckInForDate(useHabitStore.getState().checkIns, date)?.[key] ?? null;
 
       const action = getQuickHabitAction(key, activeLevel);
       if (action === 'edit') {
-        router.push(routes.habits);
+        router.push({ pathname: routes.habits, params: { item: key } });
         return;
       }
 
       if (action === 'clear') {
         void Haptics.selectionAsync().catch(() => undefined);
-        await clearHabitLevel(today, key);
-        setJustCompleted(false);
-
-        if (justCompletedTimerRef.current) {
-          clearTimeout(justCompletedTimerRef.current);
-          justCompletedTimerRef.current = null;
-        }
-
+        await clearHabitLevel(date, key);
         return;
       }
 
-      const nextCompletion = activeLevel ? completion : Math.min(completion + 1, 4);
-
       void Haptics.selectionAsync().catch(() => undefined);
-      await setHabitLevel(today, key, 'good');
-
-      if (completion < 4 && nextCompletion === 4) {
+      const result = await setHabitLevel(date, key, 'good');
+      if (result.status === 'saved' && calculateHabitCompletion(result.value) === 4) {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         setBurstKey((current) => current + 1);
-        setJustCompleted(true);
-
-        if (justCompletedTimerRef.current) {
-          clearTimeout(justCompletedTimerRef.current);
-        }
-
-        justCompletedTimerRef.current = setTimeout(() => {
-          setJustCompleted(false);
-        }, 2200);
       }
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存失败，请重试。', { type: 'error' });
+    } catch {
+      showToast('这一项没能记上，请再试一次。', { type: 'error' });
     } finally {
       savingKeys.current.delete(key);
     }
@@ -145,9 +129,7 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
         </View>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>今日小账本</Text>
-          <Text style={styles.subtitle}>
-            {justCompleted ? '今天 4 项都已记录。' : getHabitPositiveFeedback(todayCheckIn, streak)}
-          </Text>
+          <Text style={styles.subtitle}>{getHabitPositiveFeedback(todayCheckIn, streak)}</Text>
         </View>
         <View style={styles.headerSide}>
           <View style={styles.scorePill}>
@@ -155,11 +137,11 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
           </View>
           {compact && showDetailsButton ? (
             <PressableScale
-              accessibilityLabel="精细记一笔"
+              accessibilityLabel="打开小账本详情"
               onPress={() => router.push(routes.habits)}
               style={styles.detailLink}
             >
-              <Text style={styles.detailLinkText}>精细记</Text>
+              <Text style={styles.detailLinkText}>记详情</Text>
               <ChevronRight color={colors.textSubtle} size={14} strokeWidth={2.4} />
             </PressableScale>
           ) : null}
@@ -191,6 +173,7 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
               onPress={() => void handleQuickAction(item.key)}
               style={[
                 styles.quickButton,
+                width / fontScale < 330 && { flexBasis: '100%' },
                 recorded && {
                   backgroundColor: stateTone.backgroundColor,
                   borderColor: stateTone.borderColor,
@@ -199,16 +182,10 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
             >
               <View style={[styles.quickIcon, { backgroundColor: stateTone.iconBackgroundColor }]}>
                 <Icon color={stateTone.iconColor} size={20} strokeWidth={2} />
-                {recorded ? (
-                  <View style={styles.checkBadge}>
-                    <AnimatedCheckBadge active={recorded} size={12} />
-                  </View>
-                ) : null}
+                <AnimatedCheckBadge active={recorded} size={12} style={styles.checkBadge} />
               </View>
               <View style={styles.quickCopy}>
-                <Text style={styles.quickTitle} numberOfLines={1}>
-                  {item.title}
-                </Text>
+                <Text style={styles.quickTitle}>{item.title}</Text>
                 <Text style={[styles.quickState, { color: stateTone.textColor }]}>{stateLabel}</Text>
                 <Text style={styles.quickHint}>
                   {action === 'edit'
@@ -217,7 +194,7 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
                       : '按实际填写'
                     : action === 'clear'
                       ? '撤销记录'
-                      : `快捷 ${targetLabel}`}
+                      : `记为${targetLabel}`}
                 </Text>
               </View>
             </PressableScale>
@@ -319,7 +296,7 @@ function createStyles(colors: ThemeColors, compact: boolean) {
       alignItems: 'center',
       flexDirection: 'row',
       marginTop: 6,
-      minHeight: 24,
+      minHeight: 44,
     },
     detailLinkText: {
       color: colors.textMuted,
@@ -381,7 +358,7 @@ function createStyles(colors: ThemeColors, compact: boolean) {
     },
     quickHint: {
       color: colors.textSubtle,
-      fontSize: compact ? 10 : 11,
+      fontSize: 12,
       fontWeight: '700',
       marginTop: 1,
     },

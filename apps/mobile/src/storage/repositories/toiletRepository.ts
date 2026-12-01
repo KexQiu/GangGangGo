@@ -5,6 +5,7 @@ import {
   MAX_CUSTOM_TOILET_SIGNAL_PRESETS,
   normalizeToiletSignalLabel,
   normalizeToiletSignals,
+  sameToiletRecordFields,
 } from '../../features/toilet/toiletRecordLogic';
 import { type ToiletFeeling, type ToiletSession, type ToiletSignalPreset } from '../../features/toilet/toiletTypes';
 import { getLocalDateKey } from '../../features/habits/habitLogic';
@@ -50,6 +51,12 @@ export type ToiletSessionPageOptions = {
 };
 
 export type InsertToiletSessionOptions = LocalMutationOptions & { completedTimerId?: string };
+export type EditToiletSessionOptions = LocalMutationOptions & { original?: ToiletSession };
+export class ToiletRecordChangedError extends Error {
+  constructor() {
+    super('这条记录在别处改动过了。重新读取后，再决定要改什么。');
+  }
+}
 
 export async function insertToiletSession(session: ToiletSession, options: InsertToiletSessionOptions = {}) {
   return commitLocalMutation(options, async (db, profileId) => {
@@ -141,9 +148,14 @@ export async function insertToiletSessionRow(
   await rebuildDailySummary(localDate, db, profileId);
 }
 
-export async function updateToiletSession(session: ToiletSession, options: LocalMutationOptions = {}): Promise<void> {
-  const localDate = getLocalDateKey(new Date(session.endedAt));
+export async function updateToiletSession(
+  session: ToiletSession,
+  options: EditToiletSessionOptions = {},
+): Promise<void> {
   await commitLocalMutation(options, async (db, profileId) => {
+    const existing = await readSessionRow(db, profileId, session.id, options.original);
+    if (!existing) throw new Error('这条记录已经不在了。');
+    const localDate = existing.local_date ?? getLocalDateKey(new Date(existing.ended_at));
     const result = await db.runAsync(
       `
       UPDATE toilet_sessions
@@ -179,7 +191,7 @@ export async function updateToiletSession(session: ToiletSession, options: Local
         entityId: session.id,
         entityType: 'toilet_session',
         operation: 'upsert',
-        payload: toSyncPayload(session, localDate),
+        payload: toSyncPayload({ ...session, startedAt: existing.started_at, endedAt: existing.ended_at }, localDate),
       },
       db,
       profileId,
@@ -188,13 +200,11 @@ export async function updateToiletSession(session: ToiletSession, options: Local
   });
 }
 
-export async function deleteToiletSession(id: string, options: LocalMutationOptions = {}): Promise<void> {
+export async function deleteToiletSession(id: string, options: EditToiletSessionOptions = {}): Promise<void> {
   await commitLocalMutation(options, async (db, profileId) => {
-    const row = await db.getFirstAsync<{ local_date: string | null }>(
-      'SELECT local_date FROM toilet_sessions WHERE id = $id AND profile_id = $profileId;',
-      { $id: id, $profileId: profileId },
-    );
-    const localDate = row?.local_date ?? null;
+    const row = await readSessionRow(db, profileId, id, options.original);
+    if (!row) throw new Error('这条记录已经不在了。');
+    const localDate = row.local_date ?? getLocalDateKey(new Date(row.ended_at));
     const result = await db.runAsync(
       'UPDATE toilet_sessions SET deleted_at = $now, updated_at = $now WHERE id = $id AND profile_id = $profileId AND deleted_at IS NULL;',
       { $id: id, $now: new Date().toISOString(), $profileId: profileId },
@@ -205,17 +215,28 @@ export async function deleteToiletSession(id: string, options: LocalMutationOpti
       db,
       profileId,
     );
-    if (localDate) await rebuildDailySummary(localDate, db, profileId);
+    await rebuildDailySummary(localDate, db, profileId);
   });
 }
 
 export async function getToiletSession(id: string): Promise<ToiletSession | null> {
   const db = await initializeDatabase();
   const profileId = await getActiveLocalProfileId();
-  const row = await db.getFirstAsync<ToiletSessionRow>(
+  const row = await readSessionRow(db, profileId, id);
+  return row ? rowToToiletSession(row) : null;
+}
+
+async function readSessionRow(
+  db: Awaited<ReturnType<typeof initializeDatabase>>,
+  profileId: string,
+  id: string,
+  original?: ToiletSession,
+) {
+  const row = await db.getFirstAsync<ToiletSessionRow & { local_date: string | null }>(
     `
       SELECT
         id,
+        local_date,
         started_at,
         ended_at,
         duration_seconds,
@@ -231,7 +252,18 @@ export async function getToiletSession(id: string): Promise<ToiletSession | null
     { $id: id, $profileId: profileId },
   );
 
-  return row ? rowToToiletSession(row) : null;
+  if (original) {
+    const current = row && rowToToiletSession(row);
+    if (
+      !current ||
+      current.id !== original.id ||
+      current.startedAt !== original.startedAt ||
+      current.endedAt !== original.endedAt ||
+      !sameToiletRecordFields(current, original)
+    )
+      throw new ToiletRecordChangedError();
+  }
+  return row;
 }
 
 export async function listToiletSignalPresets(): Promise<ToiletSignalPreset[]> {
@@ -310,13 +342,14 @@ export async function createToiletSignalPreset(label: string): Promise<ToiletSig
   return result.value;
 }
 
-export async function deleteToiletSignalPreset(id: string): Promise<void> {
+export async function deleteToiletSignalPreset(id: string, options: LocalMutationOptions = {}): Promise<void> {
   const now = new Date().toISOString();
-  await commitLocalMutation({}, async (db, profileId) => {
-    await db.runAsync(
-      'UPDATE toilet_signal_presets SET deleted_at = $now, updated_at = $now WHERE id = $id AND profile_id = $profileId;',
+  await commitLocalMutation(options, async (db, profileId) => {
+    const result = await db.runAsync(
+      'UPDATE toilet_signal_presets SET deleted_at = $now, updated_at = $now WHERE id = $id AND profile_id = $profileId AND deleted_at IS NULL;',
       { $id: id, $now: now, $profileId: profileId },
     );
+    if (!result.changes) return;
     await enqueueDataMutation(
       { entityId: id, entityType: 'toilet_signal_preset', operation: 'delete', payload: null },
       db,

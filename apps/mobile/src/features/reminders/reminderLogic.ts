@@ -184,8 +184,8 @@ function sortQuietHoursRanges(ranges: QuietHoursRange[]): QuietHoursRange[] {
   return ranges.slice().sort((a, b) => (parseTimeToMinutes(a.start) ?? 0) - (parseTimeToMinutes(b.start) ?? 0));
 }
 
-function formatQuietHoursRange(range: QuietHoursRange): string {
-  return `${range.start} - ${range.end}`;
+export function formatQuietHoursRange(range: QuietHoursRange): string {
+  return `${range.start} 到${range.end < range.start ? '次日 ' : ' '}${range.end}`;
 }
 
 function rangeToMinuteWindows(range: QuietHoursRange): Array<[number, number]> {

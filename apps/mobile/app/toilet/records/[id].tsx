@@ -1,5 +1,6 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { usePreventRemove } from '@react-navigation/native';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 
 import { AppCard } from '../../../src/components/AppCard';
@@ -10,75 +11,123 @@ import { AppTopBar } from '../../../src/components/AppTopBar';
 import { PageHeader } from '../../../src/components/PageHeader';
 import { Screen } from '../../../src/components/Screen';
 import { ToiletRecordForm } from '../../../src/features/toilet/ToiletRecordForm';
-import { createToiletRecordDraft } from '../../../src/features/toilet/toiletRecordLogic';
+import { createToiletRecordDraft, sameToiletRecordFields } from '../../../src/features/toilet/toiletRecordLogic';
 import { useToiletStore } from '../../../src/features/toilet/toiletStore';
-import { type ToiletSession } from '../../../src/features/toilet/toiletTypes';
-import { getToiletSession } from '../../../src/storage/repositories/toiletRepository';
+import { type ToiletRecordDraft, type ToiletSession } from '../../../src/features/toilet/toiletTypes';
+import { getToiletSession, ToiletRecordChangedError } from '../../../src/storage/repositories/toiletRepository';
 import { routes } from '../../../src/navigation/routes';
 import { useAppTheme } from '../../../src/theme/themeProvider';
 
 export default function ToiletRecordScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const ready = useAuthStore((state) => state.hasHydrated && !state.isLoading);
+  const generation = useAuthStore(() => authSessionContext.getGeneration());
+  const recordId = typeof id === 'string' ? id : '';
+  return <RecordEditor key={`${generation}:${recordId}`} ready={ready} generation={generation} recordId={recordId} />;
+}
+
+function RecordEditor({ generation, ready, recordId }: { generation: number; ready: boolean; recordId: string }) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string }>();
-  const recordId = typeof params.id === 'string' ? params.id : '';
-  const updateSession = useToiletStore((state) => state.updateSession);
-  const deleteSession = useToiletStore((state) => state.deleteSession);
+  const navigation = useNavigation();
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
-  const [loaded, setLoaded] = useState<{ record: ToiletSession; generation: number } | null>(null);
-  const session = loaded?.record ?? null;
-  const token = useAuthStore((state) => state.accessToken);
-  const authLoading = useAuthStore((state) => state.isLoading || !state.hasHydrated);
-  const [retry, setRetry] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const operation = useRef(false);
-  const focused = useRef(false);
+  const [session, setSession] = useState<ToiletSession | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const operation = useRef(false);
+  const committed = useRef(false);
+  const leavePromptOpen = useRef(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      focused.current = true;
-      setIsLoading(true);
-      setLoaded(null);
-      setError(null);
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    setIsLoading(true);
+    setSession(null);
+    setError(null);
+    setConflict(false);
+    setDirty(false);
+    void getToiletSession(recordId)
+      .then((record) => {
+        if (active && authSessionContext.isGenerationCurrent(generation)) setSession(record);
+      })
+      .catch(() => {
+        if (active) setError('这次没能读到记录，可以再试一次。');
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [generation, readAttempt, ready, recordId]);
 
-      const load = async () => {
-        const generation = authSessionContext.captureLocalGeneration();
-        const record = await getToiletSession(recordId);
-        authSessionContext.assertGeneration(generation);
-        return record ? { record, generation } : null;
-      };
-      if (!authLoading)
-        void load()
-          .then((record) => {
-            if (active) setLoaded(record);
-          })
-          .catch((reason) => {
-            if (active) setError(reason instanceof Error ? reason.message : '记录加载失败');
-          })
-          .finally(() => {
-            if (active) setIsLoading(false);
-          });
-
-      return () => {
-        active = false;
-        focused.current = false;
-      };
-      // 凭证变化与手动重试必须重新读取当前资料，即使查询不直接使用 token。
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [recordId, token, authLoading, retry]),
+  const trackChanges = useCallback(
+    (draft: ToiletRecordDraft) => {
+      setDirty(Boolean(session && !sameToiletRecordFields(session, draft)));
+    },
+    [session],
   );
 
-  async function saveSession(draft: ReturnType<typeof createToiletRecordDraft>) {
-    if (!loaded || operation.current) return;
+  usePreventRemove(dirty || busy, ({ data }) => {
+    if (committed.current || !authSessionContext.isGenerationCurrent(generation)) {
+      navigation.dispatch(data.action);
+      return;
+    }
+    if (operation.current || leavePromptOpen.current) return;
+    leavePromptOpen.current = true;
+    Alert.alert(
+      '还有修改没保存',
+      '要回去接着改，还是放弃这次修改？',
+      [
+        {
+          text: '接着改',
+          style: 'cancel',
+          onPress: () => {
+            leavePromptOpen.current = false;
+          },
+        },
+        {
+          text: '放弃修改',
+          style: 'destructive',
+          onPress: () => {
+            leavePromptOpen.current = false;
+            if (navigation.isFocused() && authSessionContext.isGenerationCurrent(generation))
+              navigation.dispatch(data.action);
+          },
+        },
+      ],
+      { cancelable: false },
+    );
+  });
+
+  function finishEditing() {
+    committed.current = true;
+    if (!navigation.isFocused() || !authSessionContext.isGenerationCurrent(generation)) return;
+    if (router.canGoBack()) router.back();
+    else router.replace(routes.trends);
+  }
+
+  async function changeRecord(draft?: ToiletRecordDraft) {
+    if (!session || operation.current || !navigation.isFocused() || !authSessionContext.isGenerationCurrent(generation))
+      return;
     operation.current = true;
     setBusy(true);
+    setError(null);
     try {
-      await updateSession({ ...loaded.record, ...draft }, { generation: loaded.generation });
-      authSessionContext.assertGeneration(loaded.generation);
-      if (focused.current) router.back();
+      const target = { generation, original: session };
+      if (!draft) await useToiletStore.getState().deleteSession(session.id, target);
+      else if (!sameToiletRecordFields(session, draft)) {
+        await useToiletStore.getState().updateSession({ ...session, ...draft }, target);
+      }
+      finishEditing();
+    } catch (reason) {
+      if (!authSessionContext.isGenerationCurrent(generation)) return;
+      if (reason instanceof ToiletRecordChangedError) setConflict(true);
+      else setError(draft ? '修改没能保存，你选的内容还在，可以再试一次。' : '这条记录没能删除，可以再试一次。');
     } finally {
       operation.current = false;
       setBusy(false);
@@ -87,33 +136,18 @@ export default function ToiletRecordScreen() {
 
   function confirmDelete() {
     if (!session || operation.current) return;
-    Alert.alert('删除本次记录？', '删除后无法恢复，这不会影响其他日期的记录。', [
+    Alert.alert('删除这条记录？', '删除后无法恢复，当天的统计也会更新。', [
       { style: 'cancel', text: '保留' },
-      {
-        onPress: () => {
-          void removeSession();
-        },
-        style: 'destructive',
-        text: '删除',
-      },
+      { style: 'destructive', text: '删除', onPress: () => void changeRecord() },
     ]);
   }
 
-  async function removeSession() {
-    if (!loaded || operation.current) return;
-    operation.current = true;
-    setBusy(true);
-
-    try {
-      await deleteSession(loaded.record.id, { generation: loaded.generation });
-      authSessionContext.assertGeneration(loaded.generation);
-      if (focused.current) router.back();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '记录删除失败');
-    } finally {
-      operation.current = false;
-      setBusy(false);
-    }
+  function reloadRecord() {
+    if (!dirty) return setReadAttempt((n) => n + 1);
+    Alert.alert('重新读取这条记录？', '刚才没保存的修改会被替换。', [
+      { text: '接着看', style: 'cancel' },
+      { text: '重新读取', onPress: () => setReadAttempt((n) => n + 1) },
+    ]);
   }
 
   return (
@@ -121,12 +155,12 @@ export default function ToiletRecordScreen() {
       <AppTopBar
         fallbackHref={routes.trends}
         right={
-          session && !authLoading ? (
+          session && ready ? (
             <Pressable
               accessibilityLabel="删除本次记录"
               accessibilityRole="button"
-              disabled={busy}
-              accessibilityState={{ disabled: busy }}
+              disabled={busy || conflict}
+              accessibilityState={{ disabled: busy || conflict }}
               onPress={confirmDelete}
               style={({ pressed }) => [styles.headerDeleteButton, pressed ? styles.headerDeleteButtonPressed : null]}
             >
@@ -147,24 +181,36 @@ export default function ToiletRecordScreen() {
           <Text style={styles.statusTitle}>{error ? '记录读取失败' : '这条记录已不在本机'}</Text>
           <Text style={styles.statusBody}>{error ?? '可能已在其他页面删除。'}</Text>
           {error ? (
-            <AppButton variant="secondary" onPress={() => setRetry((value) => value + 1)}>
+            <AppButton variant="secondary" onPress={() => setReadAttempt((n) => n + 1)}>
               重新读取
             </AppButton>
           ) : null}
         </AppCard>
       ) : null}
 
-      {session && !isLoading && !authLoading ? (
+      {session && !isLoading && ready ? (
         <>
-          <PageHeader subtitle={`${formatSessionDate(session.endedAt)} · 开始时间不能改`} title="改一下这条记录" />
+          <PageHeader subtitle={`记录于 ${formatSessionDate(session.endedAt)}`} title="改一下这条记录" />
           <ToiletRecordForm
-            key={`${loaded?.generation}:${session.id}`}
-            disabled={busy}
+            key={readAttempt}
+            disabled={busy || conflict}
+            onDraftChange={trackChanges}
             initialValue={createToiletRecordDraft(session)}
             onOpenSafety={() => router.push(routes.safety)}
-            onSubmit={saveSession}
+            onSubmit={changeRecord}
             submitLabel="保存修改"
           />
+          {conflict ? (
+            <AppCard style={styles.statusCard}>
+              <Text accessibilityRole="alert" style={styles.statusTitle}>
+                这条记录在别处改动过了
+              </Text>
+              <Text style={styles.statusBody}>先看看最新内容，再决定要改什么。</Text>
+              <AppButton variant="secondary" onPress={reloadRecord}>
+                查看最新记录
+              </AppButton>
+            </AppCard>
+          ) : null}
           {error ? (
             <Text accessibilityLiveRegion="polite" style={styles.errorText}>
               {error}
@@ -191,12 +237,11 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.dangerSoft,
       borderRadius: 20,
       justifyContent: 'center',
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: 11,
     },
     headerDeleteButtonPressed: {
       opacity: 0.85,
-      transform: [{ scale: 0.98 }],
     },
     headerDeleteText: {
       color: colors.danger,

@@ -1,7 +1,6 @@
 import { type HabitCheckIn, type HabitKey, type HabitLevel, type BowelStatus } from './habitTypes';
 
 export const habitKeys: HabitKey[] = ['water', 'fiber', 'movement', 'bowel'];
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 export function getLocalDateKey(date = new Date()): string {
   const year = date.getFullYear();
@@ -106,7 +105,7 @@ export function getHabitPositiveFeedback(checkIn: HabitCheckIn | null | undefine
   const completion = calculateHabitCompletion(checkIn);
 
   if (completion === habitKeys.length && streak > 1) {
-    return `已经连续 ${streak} 天把四项都记上了。这里数的是记了几项，健康好不好还要看具体情况。`;
+    return `今天也记齐了，已经连续 ${streak} 天。`;
   }
 
   if (completion === habitKeys.length) {
@@ -121,9 +120,11 @@ export function getHabitPositiveFeedback(checkIn: HabitCheckIn | null | undefine
     return '小账本开张了，第一笔记上了。';
   }
 
-  return '点一下就按卡片上写的档记。排便可以单独填。';
+  return '今天想记哪一项？';
 }
 
 function addDays(date: Date, days: number): Date {
-  return new Date(date.getTime() + days * DAY_IN_MS);
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
 }

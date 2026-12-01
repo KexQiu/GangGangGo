@@ -22,7 +22,7 @@ export function DailyDataCalendar({
   selectedDate: string;
   summaries: DailyActivitySummary[];
 }) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const calendarStyles = createCalendarSurfaceStyles(colors);
   const [width, setWidth] = useState(0);
   const today = getLocalDateKey();
@@ -58,7 +58,7 @@ export function DailyDataCalendar({
       >
         {width > 0 ? (
           <CalendarList
-            animateScroll
+            animateScroll={!reduceMotion}
             calendarHeight={standardCalendarHeight}
             calendarStyle={calendarStyles.calendarMonth}
             calendarWidth={width}

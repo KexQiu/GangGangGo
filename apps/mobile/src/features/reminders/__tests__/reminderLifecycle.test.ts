@@ -23,6 +23,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   mocks.state.nextReminderAt = null;
+  mocks.state.isSyncing = false;
 });
 it('calibrates on foreground and on a date change, and stops on cleanup', () => {
   vi.useFakeTimers();
@@ -45,6 +46,17 @@ it('refreshes the next-time display after a scheduled time passes', () => {
   mocks.state.nextReminderAt = Date.now() + 30_000;
   const stop = startReminderLifecycle();
   vi.advanceTimersByTime(60_000);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+  stop();
+});
+it('queues a fresh permission check when returning from settings during a pending update', () => {
+  vi.useFakeTimers();
+  mocks.state.isSyncing = true;
+  mocks.state.nextReminderAt = Date.now() - 1;
+  const stop = startReminderLifecycle();
+  vi.advanceTimersByTime(60_000);
+  expect(mocks.sync).not.toHaveBeenCalled();
+  mocks.listener?.('active');
   expect(mocks.sync).toHaveBeenCalledOnce();
   stop();
 });

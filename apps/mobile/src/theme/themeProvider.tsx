@@ -1,10 +1,11 @@
-import { createContext, type PropsWithChildren, useContext, useMemo } from 'react';
-import { useColorScheme } from 'react-native';
+import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, useColorScheme } from 'react-native';
 
 import { type ResolvedColorScheme, type ThemeColors, themeColors } from './colors';
 import { type ThemeMode, useThemeStore } from './themeStore';
 
 type AppTheme = {
+  reduceMotion: boolean;
   themeMode: ThemeMode;
   resolvedScheme: ResolvedColorScheme;
   colors: ThemeColors;
@@ -29,15 +30,33 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
   const themeMode = useThemeStore((state) => state.themeMode);
   const setThemeMode = useThemeStore((state) => state.setThemeMode);
   const resolvedScheme = resolveColorScheme(themeMode, systemColorScheme);
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    let useInitialValue = true;
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      useInitialValue = false;
+      setReduceMotion(enabled);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (useInitialValue) setReduceMotion(enabled);
+      })
+      .catch(() => undefined);
+    return () => {
+      useInitialValue = false;
+      subscription.remove();
+    };
+  }, []);
 
   const value = useMemo<AppTheme>(
     () => ({
       themeMode,
+      reduceMotion,
       resolvedScheme,
       colors: themeColors[resolvedScheme],
       setThemeMode,
     }),
-    [resolvedScheme, setThemeMode, themeMode],
+    [reduceMotion, resolvedScheme, setThemeMode, themeMode],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -21,7 +21,7 @@ export function FriendDataCalendar({
   onSelectDate: (date: string) => void;
   selectedDate?: string;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const styles = createCalendarSurfaceStyles(colors);
   const [width, setWidth] = useState(0);
   const range = useMemo(() => getFriendCalendarRange(days), [days]);
@@ -55,7 +55,7 @@ export function FriendDataCalendar({
       >
         {width > 0 ? (
           <CalendarList
-            animateScroll
+            animateScroll={!reduceMotion}
             calendarHeight={standardCalendarHeight}
             calendarStyle={styles.calendarMonth}
             calendarWidth={width}

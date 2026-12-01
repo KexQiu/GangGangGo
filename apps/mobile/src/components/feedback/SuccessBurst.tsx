@@ -18,8 +18,9 @@ const burstItems = [
 ];
 
 export function SuccessBurst({ playKey, size = 120 }: SuccessBurstProps) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const progress = useRef(new Animated.Value(0)).current;
+  const played = useRef(0);
   const items = useMemo(
     () =>
       burstItems.map((item) => {
@@ -34,17 +35,24 @@ export function SuccessBurst({ playKey, size = 120 }: SuccessBurstProps) {
   );
 
   useEffect(() => {
-    if (playKey <= 0) {
-      return;
-    }
+    if (playKey <= played.current) return;
+    played.current = playKey;
+    if (reduceMotion) return;
 
     progress.setValue(0);
-    Animated.timing(progress, {
-      duration: 620,
+    const animation = Animated.timing(progress, {
+      duration: 440,
       toValue: 1,
       useNativeDriver: true,
-    }).start();
-  }, [playKey, progress]);
+    });
+    animation.start();
+    return () => {
+      animation.stop();
+      progress.setValue(0);
+    };
+  }, [playKey, progress, reduceMotion]);
+
+  if (reduceMotion || !playKey) return null;
 
   return (
     <View pointerEvents="none" style={[styles.container, { height: size, width: size }]}>
@@ -54,7 +62,7 @@ export function SuccessBurst({ playKey, size = 120 }: SuccessBurstProps) {
           style={[
             styles.dot,
             {
-              backgroundColor: index % 2 === 0 ? colors.primary : colors.warning,
+              backgroundColor: colors.primary,
               opacity: progress.interpolate({
                 inputRange: [0, 0.18, 1],
                 outputRange: [0, 1, 0],

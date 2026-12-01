@@ -14,6 +14,7 @@ import { Screen } from '../../src/components/Screen';
 import { formatTrainingDuration } from '../../src/features/training/trainingLogic';
 import { useTrainingStore } from '../../src/features/training/trainingStore';
 import { routes } from '../../src/navigation/routes';
+import { useLocalDay } from '../../src/navigation/useLocalDay';
 import { useAppTheme } from '../../src/theme/themeProvider';
 
 export default function TrainingSessionScreen() {
@@ -21,6 +22,7 @@ export default function TrainingSessionScreen() {
   const navigation = useNavigation();
   const params = useLocalSearchParams<{ presetId?: string }>();
   const training = useTrainingClock(params.presetId);
+  useLocalDay();
   const { isPaused, confirmPrompt } = training;
   const clock = training.clock;
   const { colors } = useAppTheme();
@@ -101,9 +103,9 @@ export default function TrainingSessionScreen() {
   }
   function close() {
     if (saving) return;
-    if (training.generation !== undefined && !authSessionContext.isGenerationCurrent(training.generation)) {
+    if (!clock || (training.generation !== undefined && !authSessionContext.isGenerationCurrent(training.generation))) {
       navigating.current = true;
-      router.replace(routes.training);
+      router.dismissTo(routes.training);
       return;
     }
     if (clock?.draft) {
@@ -128,7 +130,7 @@ export default function TrainingSessionScreen() {
           try {
             training.clear();
             navigating.current = true;
-            router.replace(routes.training);
+            router.dismissTo(routes.training);
           } catch (error) {
             setSaveError(error instanceof Error ? error.message : '放弃失败，请重试。');
           }
@@ -146,12 +148,42 @@ export default function TrainingSessionScreen() {
           ? '轻轻向上收缩'
           : '充分放松';
   return (
-    <Screen bottomSafeArea>
+    <Screen
+      bottomSafeArea
+      contentStyle={styles.content}
+      footer={
+        clock &&
+        !clock.draft && (
+          <View style={styles.controls}>
+            <View style={styles.controlRow}>
+              <AppButton
+                disabled={!training.ready || clock?.stale}
+                onPress={() => training.setPaused(!training.isPaused)}
+                style={styles.control}
+                variant="secondary"
+              >
+                {training.isPaused ? '继续' : '暂停'}
+              </AppButton>
+              <AppButton
+                disabled={!training.ready}
+                onPress={() => finish(clock?.stale ? 'interrupted' : 'user_stopped')}
+                style={styles.control}
+              >
+                结束并记录
+              </AppButton>
+            </View>
+            <AppButton disabled={!training.ready} onPress={() => finish('discomfort')} variant="warning">
+              因不适停止
+            </AppButton>
+          </View>
+        )
+      }
+    >
       <AppTopBar fallbackHref={routes.training} onBackPress={close} title="菊花抬" variant="close" />
       <AppCard muted style={styles.timerCard}>
         <Text style={styles.title}>{clock?.preset.name ?? '准备中'}</Text>
-        <Text style={styles.phaseTitle}>{title}</Text>
-        {!clock?.draft && (
+        <Text style={styles.phaseTitle}>{clock ? title : '正在读取进度…'}</Text>
+        {clock && !clock.draft && (
           <Text style={styles.countdown}>{training.isPaused ? '—' : clock?.remainingSeconds || '—'}</Text>
         )}
         <Text style={styles.progressText}>
@@ -206,27 +238,16 @@ export default function TrainingSessionScreen() {
             </AppButton>
           )}
         </AppCard>
-      ) : (
-        <View style={{ gap: 12 }}>
-          <AppButton
-            disabled={!training.ready || clock?.stale}
-            onPress={() => training.setPaused(!training.isPaused)}
-            variant="secondary"
-          >
-            {training.isPaused ? '继续' : '暂停'}
-          </AppButton>
-          <AppButton disabled={!training.ready} onPress={() => finish(clock?.stale ? 'interrupted' : 'user_stopped')}>
-            结束并记录
-          </AppButton>
-          <AppButton disabled={!training.ready} onPress={() => finish('discomfort')} variant="warning">
-            因不适停止
-          </AppButton>
-        </View>
-      )}
+      ) : null}
       {(saveError || training.error) && (
         <Text accessibilityRole="alert" style={styles.safetyHint}>
           {saveError ?? training.error}
         </Text>
+      )}
+      {training.error && !clock && training.retryRead && (
+        <AppButton onPress={training.retryRead} variant="secondary">
+          重新读取训练进度
+        </AppButton>
       )}
     </Screen>
   );
@@ -236,6 +257,10 @@ type ThemeColors = ReturnType<typeof useAppTheme>['colors'];
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    content: { gap: 14, paddingBottom: 16 },
+    controls: { gap: 8 },
+    controlRow: { flexDirection: 'row', gap: 8 },
+    control: { flex: 1 },
     title: {
       color: colors.text,
       fontSize: 24,
@@ -249,6 +274,7 @@ function createStyles(colors: ThemeColors) {
     countdown: {
       color: colors.text,
       fontSize: 76,
+      fontVariant: ['tabular-nums'],
       fontWeight: '800',
       letterSpacing: 0,
     },

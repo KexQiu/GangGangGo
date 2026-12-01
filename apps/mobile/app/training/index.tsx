@@ -17,6 +17,7 @@ import {
   useTrainingStore,
 } from '../../src/features/training/trainingStore';
 import { routes } from '../../src/navigation/routes';
+import { useLocalDay } from '../../src/navigation/useLocalDay';
 import { useAppTheme } from '../../src/theme/themeProvider';
 
 export default function TrainingScreen() {
@@ -24,8 +25,9 @@ export default function TrainingScreen() {
   const sessions = useTrainingStore((state) => state.sessions);
   const { preferences, hasHydrated, error } = useTrainingPreferencesStore();
   const target = preferences.dailyTarget;
-  const todayCount = getTodayCompletedTrainingCount(sessions);
-  const recordCount = getTodayTrainingRecordCount(sessions);
+  const today = useLocalDay();
+  const todayCount = getTodayCompletedTrainingCount(sessions, today);
+  const recordCount = getTodayTrainingRecordCount(sessions, today);
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
 
@@ -64,9 +66,14 @@ export default function TrainingScreen() {
         查看动作说明
       </AppButton>
       {error && (
-        <Text accessibilityRole="alert" style={styles.summaryText}>
-          {error}
-        </Text>
+        <View style={styles.guidanceCard}>
+          <Text accessibilityRole="alert" style={styles.summaryText}>
+            这次没能读到你的训练设置。
+          </Text>
+          <AppButton variant="secondary" onPress={() => void useTrainingPreferencesStore.getState().hydrate()}>
+            重新读取设置
+          </AppButton>
+        </View>
       )}
       <View style={styles.list}>
         {trainingPresets.map((base) => {

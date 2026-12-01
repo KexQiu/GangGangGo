@@ -7,6 +7,7 @@ type AppButtonProps = PropsWithChildren<{
   accessibilityHint?: string;
   accessibilityLabel?: string;
   disabled?: boolean;
+  selected?: boolean;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
   variant?: 'primary' | 'secondary' | 'warning';
@@ -17,11 +18,12 @@ export function AppButton({
   accessibilityLabel,
   children,
   disabled = false,
+  selected,
   onPress,
   style,
   variant = 'primary',
 }: AppButtonProps) {
-  const { colors } = useAppTheme();
+  const { colors, reduceMotion } = useAppTheme();
   const styles = createStyles(colors, variant);
   const label = accessibilityLabel ?? (typeof children === 'string' ? children : undefined);
 
@@ -30,13 +32,14 @@ export function AppButton({
       accessibilityHint={accessibilityHint}
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
+        pressed && !disabled && !reduceMotion && styles.scaled,
         style,
       ]}
     >
@@ -81,6 +84,9 @@ function createStyles(colors: ThemeColors, variant: NonNullable<AppButtonProps['
     },
     pressed: {
       backgroundColor: active.pressedColor,
+      opacity: 0.9,
+    },
+    scaled: {
       transform: [{ scale: 0.99 }],
     },
     disabled: {

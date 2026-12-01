@@ -37,18 +37,6 @@ export function createStyles(colors: ThemeColors) {
       fontWeight: '600',
       lineHeight: 17,
     },
-    reminderPromptCta: {
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 999,
-      marginLeft: 10,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-    },
-    reminderPromptCtaText: {
-      color: colors.privacy,
-      fontSize: 12,
-      fontWeight: '800',
-    },
     toiletPriorityCard: {
       backgroundColor: colors.primarySoft,
       borderColor: colors.primary,

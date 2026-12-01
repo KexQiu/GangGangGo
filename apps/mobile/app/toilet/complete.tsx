@@ -102,9 +102,9 @@ export default function ToiletCompleteScreen() {
       authSessionContext.assertGeneration(entry.generation);
       if (active.current) {
         if (!getToiletRecordGuidance(values)) {
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         }
-        router.replace(routes.home);
+        router.dismissTo(routes.home);
       }
     } finally {
       operation.current = false;
@@ -145,7 +145,7 @@ export default function ToiletCompleteScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.toilet} title="这趟记一下" variant="close" />
       <PageHeader
-        subtitle="结束时间已经记好了。草稿只留在这台手机上，最多留 90 天。想继续填，从「蹲会儿」回来就行。"
+        subtitle="结束时间已经记下了。现在填，或稍后从首页接着填都行。草稿只留在这台手机上，最多保留 90 天。"
         title="这趟记一笔"
       />
       {loading ? <Text style={{ color: colors.textMuted }}>正在读取草稿…</Text> : null}

@@ -143,12 +143,6 @@ export function createToiletRecordFormStyles(colors: ThemeColors) {
       fontWeight: '800',
       marginLeft: 4,
     },
-    durationPickerCaption: {
-      color: colors.textMuted,
-      fontSize: 13,
-      fontWeight: '600',
-      marginTop: 4,
-    },
     durationPickerError: {
       color: colors.danger,
       fontSize: 13,

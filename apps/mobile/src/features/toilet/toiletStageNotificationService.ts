@@ -54,7 +54,7 @@ export async function ensureToiletStageNotificationPermission(): Promise<boolean
     return true;
   }
 
-  if (permissionState === 'denied') {
+  if (permissionState === 'denied' || permissionState === 'blocked') {
     return false;
   }
 

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SquatIcon } from '../../../components/icons/SquatIcon';
 import type { AppIconProps } from '../../../components/icons/iconTypes';
 import {
@@ -10,14 +10,16 @@ import {
 } from '../sections/HabitLevelSections';
 import { createStyles } from '../styles/habitsStyles';
 import * as Haptics from 'expo-haptics';
-import { Droplets, Footprints, Leaf, ListChecks, PlusCircle } from 'lucide-react-native';
+import { Droplets, Footprints, Leaf, ListChecks } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 
 import { showToast } from '../../../components/toast/AppToast';
+import { useLocalDay } from '../../../navigation/useLocalDay';
+import { useAuthStore } from '../../account/authStore';
+import { HabitLoadingCard } from '../HabitLoadingCard';
 import { AppCard } from '../../../components/AppCard';
 import { AppButton } from '../../../components/AppButton';
 import { AppTopBar } from '../../../components/AppTopBar';
-import { PressableScale } from '../../../components/feedback/PressableScale';
 import { PageHeader } from '../../../components/PageHeader';
 import { Screen } from '../../../components/Screen';
 import {
@@ -52,7 +54,11 @@ const habitItems: Array<{
 
 export default function HabitsScreen() {
   const router = useRouter();
-  const today = getLocalDateKey();
+  const { item } = useLocalSearchParams<{ item?: string }>();
+  const focusItem = habitItems.find((habit) => habit.key === item);
+  const today = useLocalDay();
+  const ready = useHabitStore((state) => state.hasHydrated);
+  const authReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
   const checkIns = useHabitStore((state) => state.checkIns);
   const setHabitLevel = useHabitStore((state) => state.setHabitLevel);
   const clearHabitLevel = useHabitStore((state) => state.clearHabitLevel);
@@ -64,48 +70,44 @@ export default function HabitsScreen() {
   const styles = createStyles(colors);
 
   async function selectHabitLevel(key: HabitKey, level: HabitRecordLevel | null) {
-    void Haptics.selectionAsync().catch(() => undefined);
+    const date = getLocalDateKey();
     try {
-      if (level === null) await clearHabitLevel(today, key);
-      else await setHabitLevel(today, key, level);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存失败，请重试。', { type: 'error' });
+      if (level === null) await clearHabitLevel(date, key);
+      else await setHabitLevel(date, key, level);
+      void Haptics.selectionAsync().catch(() => undefined);
+    } catch {
+      showToast('这一项没能记上，请再试一次。', { type: 'error' });
     }
   }
+  if (!ready || !authReady)
+    return (
+      <Screen>
+        <AppTopBar fallbackHref={routes.home} title="小账本" />
+        <HabitLoadingCard />
+      </Screen>
+    );
 
   return (
     <Screen>
       <AppTopBar fallbackHref={routes.home} title="小账本" />
 
-      <PageHeader subtitle="想记哪项就记哪项，选个最接近的就好。" title="今日小账本" />
+      {!focusItem && (
+        <>
+          <PageHeader subtitle="想记哪项就记哪项，选个最接近的就好。" title="今日小账本" />
 
-      <AppCard muted style={styles.summaryCard}>
-        <View style={styles.summaryIcon}>
-          <ListChecks color={colors.primaryPressed} size={30} strokeWidth={2.4} />
-        </View>
-        <View style={styles.summaryCopy}>
-          <Text style={styles.summaryValue}>{completion}/4</Text>
-          <Text style={styles.summaryText}>{getHabitPositiveFeedback(todayCheckIn, streak)}</Text>
-        </View>
-      </AppCard>
-
-      <View style={styles.statsRow}>
-        <AppCard style={styles.statCard}>
-          <Text style={styles.statValue}>{streak}</Text>
-          <Text style={styles.statLabel}>连续记满（天）</Text>
-        </AppCard>
-        <AppCard style={styles.statCard}>
-          <Text style={styles.statValue}>{recentStats.fullCompletionDays}</Text>
-          <Text style={styles.statLabel}>近 7 天记满（天）</Text>
-        </AppCard>
-        <AppCard style={styles.statCard}>
-          <Text style={styles.statValue}>{recentStats.totalCompletedItems}</Text>
-          <Text style={styles.statLabel}>近 7 天记录</Text>
-        </AppCard>
-      </View>
-
+          <AppCard muted style={styles.summaryCard}>
+            <View style={styles.summaryIcon}>
+              <ListChecks color={colors.primaryPressed} size={30} strokeWidth={2.4} />
+            </View>
+            <View style={styles.summaryCopy}>
+              <Text style={styles.summaryValue}>{completion}/4</Text>
+              <Text style={styles.summaryText}>{getHabitPositiveFeedback(todayCheckIn, streak)}</Text>
+            </View>
+          </AppCard>
+        </>
+      )}
       <View style={styles.list}>
-        {habitItems.map((item) => {
+        {(focusItem ? [focusItem] : habitItems).map((item) => {
           const Icon = item.icon;
           const activeLevel = todayCheckIn[item.key];
           const standard = habitStandards[item.key];
@@ -132,48 +134,24 @@ export default function HabitsScreen() {
                 </View>
               </View>
 
-              {activeLevel === 'not_today' ? (
-                <>
-                  <SelectedStandardNote habitKey={item.key} level={activeLevel} />
-                  <AppButton variant="secondary" onPress={() => void selectHabitLevel('bowel', 'medium')}>
-                    排过便，先记为一般
-                  </AppButton>
-                </>
-              ) : activeLevel ? (
-                <>
-                  <HabitLevelSlider
-                    habitKey={item.key}
-                    level={activeLevel}
-                    options={options}
-                    title={standard.title}
-                    onChange={(level) => {
-                      void selectHabitLevel(item.key, level);
-                    }}
-                  />
-                  <SelectedStandardNote habitKey={item.key} level={activeLevel} />
-                </>
-              ) : (
-                <PressableScale
-                  accessibilityLabel={`${standard.title}，未记录，按${standard.levels.medium.label}开始记录`}
+              <HabitLevelSlider
+                habitKey={item.key}
+                level={activeLevel === 'not_today' ? null : activeLevel}
+                options={options}
+                title={standard.title}
+                onChange={(level) => void selectHabitLevel(item.key, level)}
+              />
+              {item.key === 'bowel' ? (
+                <AppButton
+                  variant={activeLevel === 'not_today' ? 'primary' : 'secondary'}
                   onPress={() => {
-                    void selectHabitLevel(item.key, 'medium');
+                    if (activeLevel !== 'not_today') void selectHabitLevel('bowel', 'not_today');
                   }}
-                  style={styles.emptyState}
                 >
-                  <View style={styles.emptyIcon}>
-                    <PlusCircle color={colors.textMuted} size={19} strokeWidth={2.4} />
-                  </View>
-                  <View style={styles.emptyCopy}>
-                    <Text style={styles.emptyTitle}>先记为{standard.levels.medium.label}</Text>
-                    <Text style={styles.emptyText}>先记一笔，觉得不合适还能改。</Text>
-                  </View>
-                </PressableScale>
-              )}
-              {item.key === 'bowel' && activeLevel !== 'not_today' ? (
-                <AppButton variant="secondary" onPress={() => void selectHabitLevel('bowel', 'not_today')}>
                   今日未排便
                 </AppButton>
               ) : null}
+              {activeLevel ? <SelectedStandardNote habitKey={item.key} level={activeLevel} /> : null}
               {activeLevel ? (
                 <AppButton variant="secondary" onPress={() => void selectHabitLevel(item.key, null)}>
                   清除此项
@@ -192,6 +170,27 @@ export default function HabitsScreen() {
         })}
       </View>
 
+      {!focusItem && (
+        <View style={styles.statsRow}>
+          <AppCard style={styles.statCard}>
+            <Text style={styles.statValue}>{streak}</Text>
+            <Text style={styles.statLabel}>连续记满（天）</Text>
+          </AppCard>
+          <AppCard style={styles.statCard}>
+            <Text style={styles.statValue}>{recentStats.fullCompletionDays}</Text>
+            <Text style={styles.statLabel}>近 7 天记满（天）</Text>
+          </AppCard>
+          <AppCard style={styles.statCard}>
+            <Text style={styles.statValue}>{recentStats.totalCompletedItems}</Text>
+            <Text style={styles.statLabel}>近 7 天记录</Text>
+          </AppCard>
+        </View>
+      )}
+      {focusItem && (
+        <AppButton variant="secondary" onPress={() => router.setParams({ item: '' })}>
+          查看全部四项
+        </AppButton>
+      )}
       <Text style={styles.footnote}>每填写一项都计入记录数，四项记满表示当天的记录齐了。</Text>
     </Screen>
   );

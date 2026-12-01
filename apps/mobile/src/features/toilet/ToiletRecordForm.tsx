@@ -5,6 +5,7 @@ import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppSheet } from '../../components/AppSheet';
+import { authSessionContext } from '../../api/sessionContext';
 import {
   createToiletSignalPreset,
   deleteToiletSignalPreset,
@@ -99,17 +100,19 @@ export function ToiletRecordForm({
   const [stoolShape, setStoolShape] = useState(initialValue.stoolShape ?? null);
   const [stoolColor, setStoolColor] = useState<ToiletStoolColor | null>(() => initialValue.stoolColor ?? null);
   const [signals, setSignals] = useState<ToiletSignal[]>(initialValue.signals ?? []);
+  const selectedSignals = useRef(signals);
   const [customSignals, setCustomSignals] = useState<ToiletSignalPreset[]>([]);
   const [isLoadingSignals, setIsLoadingSignals] = useState(true);
   const [isManagingSignals, setIsManagingSignals] = useState(false);
   const [isAddingSignal, setIsAddingSignal] = useState(false);
   const [customSignalLabel, setCustomSignalLabel] = useState('');
+  const addingSignal = useRef(false);
+  const [savingSignal, setSavingSignal] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
   const [isDetailSheetVisible, setIsDetailSheetVisible] = useState(false);
   const availableSignals = useMemo(() => [...builtInToiletSignals, ...customSignals], [customSignals]);
-  const durationMinuteOptions = useMemo(() => createDurationMinuteOptions(durationSeconds), [durationSeconds]);
   const currentDuration = durationSeconds;
   const symptoms = { bleeding, discomfort, signals };
   const symptomText = getToiletRecordGuidance(symptoms);
@@ -149,28 +152,28 @@ export function ToiletRecordForm({
     };
   }, []);
 
-  function toggleSignal(signal: ToiletSignal) {
-    if (signals.some((item) => item.id === signal.id)) {
-      setSignals((current) => current.filter((item) => item.id !== signal.id));
-      return;
-    }
-
-    if (signals.length >= MAX_TOILET_SIGNALS_PER_SESSION) {
-      setFormError(`一次最多选择 ${MAX_TOILET_SIGNALS_PER_SESSION} 个小信号`);
-      return;
-    }
-
+  function selectSignal(signal: ToiletSignal, selected: boolean) {
+    const current = selectedSignals.current;
     setFormError(null);
-    setSignals((current) => [...current, signal]);
+    if (current.some((item) => item.id === signal.id) === selected) return;
+    if (selected && current.length >= MAX_TOILET_SIGNALS_PER_SESSION) {
+      setFormError(`一次最多选 ${MAX_TOILET_SIGNALS_PER_SESSION} 个小信号。先取消一个，再加新的。`);
+      return;
+    }
+    selectedSignals.current = selected ? [...current, signal] : current.filter((item) => item.id !== signal.id);
+    setSignals(selectedSignals.current);
   }
 
   async function addCustomSignal() {
+    if (addingSignal.current) return;
     const label = normalizeToiletSignalLabel(customSignalLabel);
     if (!label) {
       setFormError('请输入自定义小信号');
       return;
     }
 
+    addingSignal.current = true;
+    setSavingSignal(true);
     try {
       const preset = await createToiletSignalPreset(label);
       setCustomSignals((current) => {
@@ -180,18 +183,22 @@ export function ToiletRecordForm({
       setCustomSignalLabel('');
       setIsAddingSignal(false);
       setFormError(null);
-      toggleSignal(preset);
+      selectSignal(preset, true);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : '自定义小信号保存失败');
+    } finally {
+      addingSignal.current = false;
+      setSavingSignal(false);
     }
   }
 
   function confirmDeleteCustomSignal(signal: ToiletSignalPreset) {
+    const generation = authSessionContext.getGeneration();
     Alert.alert('移除常用项？', `“${signal.label}”将不再出现在快捷选择中，已有历史记录不会改变。`, [
       { style: 'cancel', text: '保留' },
       {
         onPress: () => {
-          void removeCustomSignal(signal);
+          void removeCustomSignal(signal, generation);
         },
         style: 'destructive',
         text: '移除',
@@ -199,11 +206,12 @@ export function ToiletRecordForm({
     ]);
   }
 
-  async function removeCustomSignal(signal: ToiletSignalPreset) {
+  async function removeCustomSignal(signal: ToiletSignalPreset, generation: number) {
     try {
-      await deleteToiletSignalPreset(signal.id);
+      await deleteToiletSignalPreset(signal.id, { generation });
+      if (!authSessionContext.isGenerationCurrent(generation)) return;
       setCustomSignals((current) => current.filter((item) => item.id !== signal.id));
-      setSignals((current) => current.filter((item) => item.id !== signal.id));
+      selectSignal(signal, false);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : '常用小信号移除失败');
     }
@@ -233,7 +241,7 @@ export function ToiletRecordForm({
   }
 
   async function submit() {
-    if (saving.current || disabled) return;
+    if (saving.current || addingSignal.current || disabled) return;
     const nextDuration = durationSeconds;
     if (!nextDuration) {
       setFormError('时长请填写为大于 0 的分钟和秒数');
@@ -344,13 +352,13 @@ export function ToiletRecordForm({
           {formError}
         </Text>
       ) : null}
-      <AppButton disabled={isSaving || disabled} onPress={() => void submit()}>
+      <AppButton disabled={isSaving || savingSignal || disabled} onPress={() => void submit()}>
         {isSaving ? '保存中…' : submitLabel}
       </AppButton>
 
       <DurationPickerSheet
         error={durationPickerError}
-        minuteOptions={durationMinuteOptions}
+        maxMinutes={Math.max(180, Math.floor(durationSeconds / 60) + 30)}
         minutes={durationPickerMinutes}
         onClose={() => setIsDurationPickerVisible(false)}
         onConfirm={confirmDurationPicker}
@@ -426,7 +434,7 @@ export function ToiletRecordForm({
             <SignalChip
               key={signal.id}
               label={signal.label}
-              onPress={() => toggleSignal(signal)}
+              onPress={() => selectSignal(signal, !selectedSignals.current.some((item) => item.id === signal.id))}
               selected={signals.some((item) => item.id === signal.id)}
             />
           ))}
@@ -440,27 +448,35 @@ export function ToiletRecordForm({
             <Text style={styles.addSignalText}>自定义</Text>
           </Pressable>
         </View>
+
         {isLoadingSignals ? <Text style={styles.helperText}>正在准备常用项…</Text> : null}
 
         {isAddingSignal ? (
           <View style={styles.customSignalEditor}>
             <TextInput
               accessibilityLabel="自定义小信号名称"
+              autoCapitalize="none"
+              autoCorrect={false}
               autoFocus
               maxLength={12}
               onChangeText={setCustomSignalLabel}
               placeholder="例如：饮食变化"
               placeholderTextColor={colors.textSubtle}
+              editable={!savingSignal}
+              returnKeyType="done"
+              onSubmitEditing={() => void addCustomSignal()}
               style={styles.customSignalInput}
               value={customSignalLabel}
             />
             <Pressable
               accessibilityLabel="添加并选中自定义小信号"
               accessibilityRole="button"
+              accessibilityState={{ busy: savingSignal, disabled: savingSignal }}
+              disabled={savingSignal}
               onPress={() => void addCustomSignal()}
               style={({ pressed }) => [styles.customSignalAddButton, pressed ? styles.pressed : null]}
             >
-              <Text style={styles.customSignalAddText}>添加并选中</Text>
+              <Text style={styles.customSignalAddText}>{savingSignal ? '正在添加…' : '添加并选中'}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -526,10 +542,4 @@ function toDurationSeconds(minutes: number, seconds: number): number | null {
 
   const duration = minutes * 60 + seconds;
   return Number.isSafeInteger(duration) && duration > 0 ? duration : null;
-}
-
-function createDurationMinuteOptions(durationSeconds: number): number[] {
-  const currentMinutes = Math.floor(Math.max(0, durationSeconds) / 60);
-  const maximumMinutes = Math.max(180, currentMinutes + 30);
-  return Array.from({ length: maximumMinutes + 1 }, (_, value) => value);
 }

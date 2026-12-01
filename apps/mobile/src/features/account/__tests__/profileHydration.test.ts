@@ -39,6 +39,15 @@ beforeEach(() => {
   for (const entry of cases) entry.state().reset();
 });
 
+it('retries a failed habit read and loads the whole retained history', async () => {
+  reads.habits.mockRejectedValueOnce(new Error('busy')).mockResolvedValueOnce({ items: [], nextCursor: null });
+  await useHabitStore.getState().hydrate();
+  expect(useHabitStore.getState().hasHydrated).toBe(false);
+  await useHabitStore.getState().hydrate();
+  expect(useHabitStore.getState()).toMatchObject({ error: null, hasHydrated: true });
+  expect(reads.habits).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 90 }));
+});
+
 describe.each(cases)('$name profile hydration', ({ read, state, items }) => {
   it.each(['success', 'failure'])('ignores late %s from the previous profile', async (result) => {
     let resolve!: (value: unknown) => void;

@@ -37,7 +37,8 @@ export function createDataStyles(colors: ThemeColors) {
     },
     todayTitle: { color: colors.text, fontSize: 17, fontWeight: '900' },
     todayDate: { color: colors.textMuted, fontSize: 12, fontWeight: '700', marginTop: 2 },
-    todayMetrics: { flexDirection: 'row', gap: 8 },
+    todayMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    wideMetric: { flexBasis: '100%' },
     metric: {
       backgroundColor: colors.surface,
       borderColor: colors.border,
@@ -56,7 +57,7 @@ export function createDataStyles(colors: ThemeColors) {
       textAlign: 'center',
     },
     metricLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '800', marginTop: 4, textAlign: 'center' },
-    metricPressed: { opacity: 0.82, transform: [{ scale: 0.98 }] },
+    metricPressed: { opacity: 0.82 },
     gateCard: { alignItems: 'flex-start', gap: 8, marginBottom: 20 },
     gateTitle: { color: colors.text, fontSize: 16, fontWeight: '900' },
     gateText: { color: colors.textMuted, fontSize: 13, fontWeight: '600', lineHeight: 19 },
@@ -126,7 +127,7 @@ export function createDataStyles(colors: ThemeColors) {
       paddingBottom: 34,
       paddingHorizontal: 20,
     },
-    detailSummary: { flexDirection: 'row', gap: 8 },
+    detailSummary: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     detailSummaryMetric: {
       backgroundColor: colors.surfaceMuted,
       borderRadius: 15,
@@ -157,7 +158,7 @@ export function createDataStyles(colors: ThemeColors) {
       paddingVertical: 10,
     },
     detailRowLabel: { color: colors.textMuted, flex: 1, fontSize: 13, fontWeight: '700' },
-    detailRowValue: { color: colors.text, fontSize: 13, fontWeight: '900' },
+    detailRowValue: { color: colors.text, flexShrink: 1, fontSize: 13, fontWeight: '900', textAlign: 'right' },
     sessionCard: {
       backgroundColor: colors.surfaceMuted,
       borderColor: colors.border,

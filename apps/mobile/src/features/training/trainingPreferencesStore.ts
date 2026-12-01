@@ -11,57 +11,71 @@ import { commitLocalMutation } from '../../storage/localMutation';
 import { enqueueDataMutation } from '../../storage/dataSyncOutbox';
 import { notifyLocalDataChanged } from '../sync/localDataEvents';
 
+type PreferencePatch = Partial<TrainingPreferences>;
 type State = {
   preferences: TrainingPreferences;
   hasHydrated: boolean;
   error: string | null;
-  hydrate: () => Promise<void>;
+  hydrate: (refresh?: boolean) => Promise<void>;
   reset: () => void;
-  update: (patch: Partial<TrainingPreferences>) => Promise<void>;
+  update: (change: PreferencePatch | ((current: TrainingPreferences) => PreferencePatch | null)) => Promise<void>;
 };
 let revision = 0;
+let reading: Promise<void> | null = null;
 export const useTrainingPreferencesStore = create<State>((set) => ({
   preferences: createDefaultTrainingPreferences(),
   hasHydrated: false,
   error: null,
   reset: () => {
     revision += 1;
+    reading = null;
     set({ preferences: createDefaultTrainingPreferences(), hasHydrated: false, error: null });
   },
-  hydrate: async () => {
-    const request = ++revision;
+  hydrate: (refresh = false) => {
+    if (reading && !refresh) return reading;
+    const version = revision;
     const generation = authSessionContext.getGeneration();
-    try {
-      const db = await initializeDatabase();
-      const profileId = await getActiveLocalProfileId();
-      const row = await db.getFirstAsync<{ value_json: string }>(
-        'SELECT value_json FROM training_preferences WHERE profile_id = $profileId;',
-        { $profileId: profileId },
-      );
-      if (request !== revision || !authSessionContext.isGenerationCurrent(generation)) return;
-      set({
-        preferences: row
-          ? trainingPreferencesSchema.parse(JSON.parse(row.value_json))
-          : createDefaultTrainingPreferences(),
-        hasHydrated: true,
-        error: null,
+    const current = () => version === revision && authSessionContext.isGenerationCurrent(generation);
+    const request = (reading ?? Promise.resolve())
+      .then(async () => {
+        if (!current()) return;
+        try {
+          const db = await initializeDatabase();
+          const profileId = await getActiveLocalProfileId();
+          const row = await db.getFirstAsync<{ value_json: string }>(
+            'SELECT value_json FROM training_preferences WHERE profile_id = $profileId;',
+            { $profileId: profileId },
+          );
+          if (!current()) return;
+          set({
+            preferences: row
+              ? trainingPreferencesSchema.parse(JSON.parse(row.value_json))
+              : createDefaultTrainingPreferences(),
+            hasHydrated: true,
+            error: null,
+          });
+        } catch (error) {
+          if (current())
+            set({ error: error instanceof Error ? error.message : '训练设置读取失败', hasHydrated: false });
+        }
+      })
+      .finally(() => {
+        if (reading === request) reading = null;
       });
-    } catch (error) {
-      if (request === revision && authSessionContext.isGenerationCurrent(generation))
-        set({ error: error instanceof Error ? error.message : '训练设置读取失败', hasHydrated: false });
-    }
+    reading = request;
+    return request;
   },
-  update: async (patch) => {
+  update: async (change) => {
     const generation = authSessionContext.captureLocalGeneration();
-    await commitLocalMutation({ generation }, async (db, profileId) => {
+    const result = await commitLocalMutation({ generation }, async (db, profileId) => {
       const row = await db.getFirstAsync<{ value_json: string }>(
         'SELECT value_json FROM training_preferences WHERE profile_id = $profileId;',
         { $profileId: profileId },
       );
-      const value = trainingPreferencesSchema.parse({
-        ...(row ? JSON.parse(row.value_json) : createDefaultTrainingPreferences()),
-        ...patch,
-      });
+      const stored = row ? JSON.parse(row.value_json) : createDefaultTrainingPreferences();
+      const patch = typeof change === 'function' ? change(trainingPreferencesSchema.parse(stored)) : change;
+      if (!patch) return null;
+      const value = trainingPreferencesSchema.parse({ ...stored, ...patch });
       const now = new Date().toISOString();
       await db.runAsync(
         `INSERT INTO training_preferences (profile_id, value_json, updated_at, sync_version)
@@ -73,9 +87,12 @@ export const useTrainingPreferencesStore = create<State>((set) => ({
         db,
         profileId,
       );
+      return value;
     });
-    if (authSessionContext.isGenerationCurrent(generation)) {
-      await useTrainingPreferencesStore.getState().hydrate();
+    if (result.status === 'saved' && result.value && authSessionContext.isGenerationCurrent(generation)) {
+      revision += 1;
+      reading = null;
+      set({ preferences: result.value, hasHydrated: true, error: null });
       notifyLocalDataChanged();
     }
   },
