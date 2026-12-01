@@ -80,11 +80,12 @@ export function getToiletLiveActivitySnapshot(durationSeconds: number): ToiletLi
   };
 }
 
-export function isLongToiletSession(durationSeconds: number): boolean {
-  return durationSeconds >= 10 * 60;
+export function isLongToiletSession(durationSeconds: number | null): boolean {
+  return durationSeconds !== null && durationSeconds >= 10 * 60;
 }
 
-export function formatToiletDuration(seconds: number): string {
+export function formatToiletDuration(seconds: number | null): string {
+  if (seconds === null) return '未填时长';
   const minutes = Math.floor(seconds / 60);
   const remainingSeconds = seconds % 60;
 

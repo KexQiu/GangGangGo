@@ -10,7 +10,11 @@ import { PageHeader } from '../../src/components/PageHeader';
 import { Screen } from '../../src/components/Screen';
 import { useAuthStore } from '../../src/features/account/authStore';
 import { ToiletRecordForm } from '../../src/features/toilet/ToiletRecordForm';
-import { createToiletRecordDraft, getToiletRecordGuidance } from '../../src/features/toilet/toiletRecordLogic';
+import {
+  getEditableToiletRecordDraft,
+  getToiletRecordGuidance,
+  sameToiletRecordFields,
+} from '../../src/features/toilet/toiletRecordLogic';
 import {
   discardPendingToiletRecord,
   getPendingToiletRecord,
@@ -46,10 +50,12 @@ export default function ToiletCompleteScreen() {
     useCallback(() => {
       active.current = true;
       let current = true;
+      latestValues.current = null;
       setEntry(null);
       setLoading(true);
       setLoadError(null);
       setDraftError(null);
+      setDraftSaving(false);
       if (!authLoading)
         void getPendingToiletRecord(draftId)
           .then((next) => {
@@ -71,9 +77,8 @@ export default function ToiletCompleteScreen() {
     }, [draftId, accessToken, authLoading, retry]),
   );
 
-  const updateDraft = useCallback(
+  const persistDraft = useCallback(
     (values: ToiletRecordDraft) => {
-      latestValues.current = values;
       if (!entry || operation.current) return;
       const version = ++changeVersion.current;
       setDraftSaving(true);
@@ -88,6 +93,16 @@ export default function ToiletCompleteScreen() {
         });
     },
     [entry],
+  );
+
+  const updateDraft = useCallback(
+    (values: ToiletRecordDraft) => {
+      if (!entry) return;
+      const previous = latestValues.current ?? getEditableToiletRecordDraft(entry.record);
+      latestValues.current = values;
+      if (!sameToiletRecordFields(previous, values)) persistDraft(values);
+    },
+    [entry, persistDraft],
   );
 
   async function saveSession(values: ToiletRecordDraft) {
@@ -169,7 +184,7 @@ export default function ToiletCompleteScreen() {
             <AppButton
               disabled={busy}
               onPress={() => {
-                if (latestValues.current) updateDraft(latestValues.current);
+                if (latestValues.current) persistDraft(latestValues.current);
               }}
               variant="secondary"
             >
@@ -178,7 +193,8 @@ export default function ToiletCompleteScreen() {
           ) : null}
           <ToiletRecordForm
             key={`${entry.generation}:${entry.record.id}`}
-            initialValue={createToiletRecordDraft(entry.record)}
+            initialValue={getEditableToiletRecordDraft(entry.record)}
+            legacyRecord={entry.record.source ? undefined : entry.record}
             disabled={busy}
             onDraftChange={updateDraft}
             onOpenSafety={() => router.push(routes.safety)}

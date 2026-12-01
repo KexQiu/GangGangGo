@@ -1,7 +1,11 @@
 import { AppState } from 'react-native';
 import type { TrainingClock } from './trainingClock';
 
-export function startTrainingClockLifecycle(clock: TrainingClock, publish: (error?: unknown) => void) {
+export function startTrainingClockLifecycle(
+  clock: TrainingClock,
+  publish: (error?: unknown) => void,
+  onInterruptedContraction?: () => void,
+) {
   let tick: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   function schedule() {
@@ -13,12 +17,14 @@ export function startTrainingClockLifecycle(clock: TrainingClock, publish: (erro
         pause();
         return;
       }
+      const wasContracting = clock.phase === 'contract' && !clock.paused;
       try {
         clock.sample();
         publish(null);
       } catch (error) {
         publish(error);
       }
+      if (wasContracting && clock.paused) onInterruptedContraction?.();
       schedule();
     }, delay);
   }

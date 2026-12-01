@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildDailyActivitySummary,
   dailyActivitySummarySchema,
   dataSyncMutationSchema,
   dataSyncPushRequestSchema,
   friendHabitDataSchema,
   habitCheckInSyncPayloadSchema,
+  toiletSessionSyncPayloadSchema,
 } from '../index.js';
 
 const identity = {
@@ -108,6 +110,58 @@ describe('full data sync contracts', () => {
     ).toBe(true);
   });
 
+  it('keeps an unreported feeling and untimed observation out of feeling and duration statistics', () => {
+    const timed = { bleeding: null, discomfort: null, durationSeconds: 75, feeling: null };
+    const manual = { bleeding: true, discomfort: null, durationSeconds: null, feeling: null };
+    const day = buildDailyActivitySummary('2026-07-21', [], null, [timed, manual]);
+    expect(day.toilet).toMatchObject({
+      sessionCount: 2,
+      attentionCount: 1,
+      feelingCounts: {},
+      medianDurationSeconds: 75,
+      maxDurationSeconds: 75,
+      totalDurationSeconds: 75,
+    });
+    expect(buildDailyActivitySummary('2026-07-21', [], null, [manual]).toilet).toMatchObject({
+      sessionCount: 1,
+      medianDurationSeconds: null,
+      maxDurationSeconds: null,
+      totalDurationSeconds: null,
+    });
+  });
+
+  it('counts explicit feelings and excludes the ambiguous preselected value in legacy sessions', () => {
+    const visit = { bleeding: false, discomfort: false, durationSeconds: 20, feeling: 'normal' };
+    const day = buildDailyActivitySummary('2026-07-21', [], null, [
+      visit,
+      { ...visit, source: 'timer' },
+      { ...visit, feeling: 'smooth' },
+    ]);
+    expect(day.toilet.feelingCounts).toEqual({ normal: 1, smooth: 1 });
+    expect(day.toilet.sessionCount).toBe(3);
+  });
+
+  it('accepts date-only symptom observations while rejecting contradictory timer and stool details', () => {
+    const observation = {
+      source: 'manual',
+      timePrecision: 'day',
+      outcome: 'not_passed',
+      feeling: null,
+      discomfort: null,
+      bleeding: true,
+      startedAt: identity.changedAt,
+      endedAt: identity.changedAt,
+      localDate: '2026-07-21',
+      durationSeconds: null,
+      signals: [],
+      stoolShape: null,
+      stoolColor: null,
+    };
+    expect(toiletSessionSyncPayloadSchema.safeParse(observation).success).toBe(true);
+    expect(toiletSessionSyncPayloadSchema.safeParse({ ...observation, source: 'timer' }).success).toBe(false);
+    expect(toiletSessionSyncPayloadSchema.safeParse({ ...observation, stoolShape: 'hard' }).success).toBe(false);
+  });
+
   it('defaults the maximum toilet duration for summaries written before the field existed', () => {
     const result = dailyActivitySummarySchema.safeParse({
       date: '2026-07-21',
@@ -127,6 +181,6 @@ describe('full data sync contracts', () => {
     });
 
     expect(result.success).toBe(true);
-    if (result.success) expect(result.data.toilet.maxDurationSeconds).toBe(0);
+    if (result.success) expect(result.data.toilet.maxDurationSeconds).toBeNull();
   });
 });

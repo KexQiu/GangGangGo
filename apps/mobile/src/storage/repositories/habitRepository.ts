@@ -1,4 +1,4 @@
-import { commitLocalMutation, type LocalMutationOptions } from '../localMutation';
+import { commitLocalMutation, PermanentMutationError, type LocalMutationOptions } from '../localMutation';
 import { isBowelStatus, isHabitLevel } from '../../features/habits/habitLogic';
 import { type HabitCheckIn, type HabitKey, type HabitRecordLevel } from '../../features/habits/habitTypes';
 import { rebuildDailySummary } from '../../features/data/dailyData';
@@ -23,11 +23,15 @@ export type HabitCheckInPageOptions = {
   toDateExclusive?: string;
 };
 
+export type HabitMutationOptions = LocalMutationOptions & {
+  watchPrecondition?: { empty: true } | { recordVersion: string };
+};
+
 export async function saveHabitLevel(
   date: string,
   key: HabitKey,
   level: HabitRecordLevel | null,
-  options: LocalMutationOptions = {},
+  options: HabitMutationOptions = {},
 ) {
   if (level === 'not_today' && key !== 'bowel') throw new Error('今日未排便仅适用于排便记录。');
   return commitLocalMutation(options, async (db, profileId) => {
@@ -35,10 +39,22 @@ export async function saveHabitLevel(
       'SELECT date, water, fiber, movement, bowel, updated_at FROM habit_checkins WHERE profile_id = $profileId AND date = $date AND deleted_at IS NULL;',
       { $profileId: profileId, $date: date },
     );
+    // Check the watch snapshot inside the same SQLite transaction as the write and receipt.
+    const guard = options.watchPrecondition;
+    if (
+      guard &&
+      ('empty' in guard
+        ? previous?.[key] != null
+        : previous?.updated_at !== guard.recordVersion || previous[key] == null)
+    ) {
+      throw new PermanentMutationError('手机上的小账本已更新。已保留新记录，请同步后再查看。');
+    }
+    const lastUpdate = previous ? Date.parse(previous.updated_at) : 0;
+    const updatedAt = new Date(Math.max(Date.now(), Number.isFinite(lastUpdate) ? lastUpdate + 1 : 0)).toISOString();
     const checkIn: HabitCheckIn = {
       ...(previous ? rowToHabitCheckIn(previous) : { date, water: null, fiber: null, movement: null, bowel: null }),
       [key]: level,
-      updatedAt: new Date().toISOString(),
+      updatedAt,
     };
     await db.runAsync(
       `

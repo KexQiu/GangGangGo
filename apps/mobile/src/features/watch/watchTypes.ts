@@ -1,4 +1,4 @@
-import type { HabitKey, HabitLevel } from '../habits/habitTypes';
+import type { HabitKey, HabitRecordLevel } from '../habits/habitTypes';
 import type { ToiletTimerStage } from '../toilet/toiletTypes';
 import type { TrainingPresetId, TrainingSession } from '../training/trainingTypes';
 
@@ -23,6 +23,7 @@ export type WatchTodayState = {
   date: string;
   generatedAt: string;
   habits: {
+    recordVersion?: string;
     bowelDone: boolean;
     completion: 0 | 1 | 2 | 3 | 4;
     fiberDone: boolean;
@@ -62,7 +63,8 @@ export type WatchEvent =
       owner: WatchEventOwner;
       payload: {
         habitKey: HabitKey;
-        level: HabitLevel | null;
+        level: HabitRecordLevel | null;
+        snapshot?: { date: string; recordVersion: string };
       };
       type: 'habit_toggled';
     }

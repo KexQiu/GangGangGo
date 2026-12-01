@@ -9,6 +9,7 @@ final class WatchSessionManager: ObservableObject {
   @Published private(set) var lastError: String?
   @Published private(set) var lastSyncedAt: Date?
   @Published private(set) var pendingEventCount = 0
+  @Published private(set) var pendingHabitTargets: [WatchHabitTarget] = []
   @Published private(set) var pendingEventSummaries: [String] = []
   @Published private(set) var trainingDelivery:
     (eventId: String, disposition: WatchDeliveryDisposition)?
@@ -80,13 +81,18 @@ final class WatchSessionManager: ObservableObject {
     return event.id
   }
 
-  func sendHabitToggle(habitKey: String, level: String?) {
-    guard ensureActionAllowed(), let owner = todayState.account.owner else {
+  func sendHabitSelection(target: WatchHabitTarget, recordVersion: String, level: String?) {
+    guard ensureActionAllowed(), !pendingHabitTargets.contains(target) else { return }
+    guard target.owner == todayState.account.owner, target.date == todayState.date,
+      target.date == WatchDateParser.localDay(),
+      todayState.habits.recordVersion == recordVersion
+    else {
+      lastError = "小账本已变化。请同步后重新查看。"
+      requestLatestStateIfPossible()
       return
     }
-
-    applyHabitToggle(habitKey: habitKey, isDone: level != nil)
-    sendOrQueue(.habitToggled(owner: owner, habitKey: habitKey, level: level))
+    pendingHabitTargets.append(target)
+    sendOrQueue(.habitSelected(target: target, recordVersion: recordVersion, level: level))
   }
 
   func sendToiletAction(_ action: String, elapsedSeconds: Int) {
@@ -257,6 +263,7 @@ final class WatchSessionManager: ObservableObject {
   }
 
   private func applyPendingSnapshot(_ snapshot: WatchPendingQueueSnapshot) {
+    pendingHabitTargets = snapshot.habitTargets
     pendingEventCount = snapshot.count
     pendingEventSummaries = snapshot.summaries
   }
@@ -422,30 +429,5 @@ final class WatchSessionManager: ObservableObject {
     }
 
     return true
-  }
-
-  private func applyHabitToggle(habitKey: String, isDone: Bool) {
-    switch habitKey {
-    case "water":
-      todayState.habits.waterDone = isDone
-    case "fiber":
-      todayState.habits.fiberDone = isDone
-    case "movement":
-      todayState.habits.movementDone = isDone
-    case "bowel":
-      todayState.habits.bowelDone = isDone
-    default:
-      return
-    }
-
-    todayState.habits.completion =
-      [
-        todayState.habits.waterDone,
-        todayState.habits.fiberDone,
-        todayState.habits.movementDone,
-        todayState.habits.bowelDone,
-      ].filter { $0 }.count
-    todayState.generatedAt = ISO8601DateFormatter().string(from: Date())
-    stateStore.save(todayState)
   }
 }

@@ -45,37 +45,25 @@ export function QuickFeelingChoice({
   );
 }
 
-export function PrioritySignalChoice({
-  description,
-  onPress,
-  selected,
-  title,
+export function SymptomChoice({
+  label,
+  value,
+  onChange,
 }: {
-  description: string;
-  onPress: () => void;
-  selected: boolean;
-  title: string;
+  label: string;
+  value: boolean | null;
+  onChange: (value: boolean | null) => void;
 }) {
-  const { colors } = useAppTheme();
-  const styles = createToiletRecordFormStyles(colors);
-
   return (
-    <Pressable
-      accessibilityHint={description}
-      accessibilityLabel={title}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.priorityChoice,
-        selected ? styles.priorityChoiceSelected : null,
-        pressed ? styles.pressed : null,
+    <OptionalChoiceRow<'yes' | 'no'>
+      label={label}
+      value={value === null ? null : value ? 'yes' : 'no'}
+      options={[
+        { label: '有', value: 'yes' },
+        { label: '没有', value: 'no' },
       ]}
-    >
-      <AlertTriangle color={selected ? colors.danger : colors.textMuted} size={19} strokeWidth={2.4} />
-      <Text style={[styles.priorityChoiceTitle, selected ? styles.priorityChoiceTitleSelected : null]}>{title}</Text>
-      <Text style={styles.priorityChoiceCaption}>{description}</Text>
-    </Pressable>
+      onChange={(next) => onChange(next === null ? null : next === 'yes')}
+    />
   );
 }
 

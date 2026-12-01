@@ -103,4 +103,32 @@ describe('data sync service', () => {
       sourceEntityId: 'toilet-1',
     });
   });
+  it('syncs manual observations without sending timer notifications, including on replay', async () => {
+    const recordToiletFinished = vi.fn();
+    const service = createMockDataSyncService({ friendService: { recordToiletFinished } as unknown as FriendService });
+    const manual: DataSyncMutation = {
+      ...mutation,
+      entityType: 'toilet_session',
+      entityId: 'manual-visit',
+      operation: 'upsert',
+      payload: {
+        bleeding: true,
+        discomfort: null,
+        durationSeconds: 95,
+        feeling: null,
+        source: 'manual',
+        outcome: 'not_passed',
+        endedAt: mutation.changedAt,
+        startedAt: mutation.changedAt,
+        localDate: '2026-07-21',
+        signals: [],
+        stoolShape: null,
+        stoolColor: null,
+      },
+    };
+    await service.push(mockCurrentUser, [manual], 'Asia/Shanghai');
+    await service.push(mockCurrentUser, [manual], 'Asia/Shanghai');
+    expect((await service.pull(mockCurrentUser, '0')).changes[0]?.payload).toEqual(manual.payload);
+    expect(recordToiletFinished).not.toHaveBeenCalled();
+  });
 });

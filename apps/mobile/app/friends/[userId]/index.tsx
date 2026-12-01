@@ -15,6 +15,7 @@ import {
   friendDisclosureFields,
   toiletObservationDescription,
 } from '../../../src/features/account/dataDisclosure';
+import { formatRecordedDuration } from '../../../src/features/data/dataTrendPresentation';
 import { FriendDataCalendar } from '../../../src/features/friends/FriendDataCalendar';
 import { FriendDataDetailModal } from '../../../src/features/friends/FriendDataDetailModal';
 import {
@@ -559,7 +560,9 @@ function todayToiletValue(day: FriendSharedDay) {
 function todayToiletDetail(day: FriendSharedDay) {
   if (day.toilet.level === 'none') return '这位好友还没分享这一项';
   if (day.toilet.level === 'summary') return '只显示是否记录';
-  return `总计 ${formatMinutes(day.toilet.totalDurationSeconds)}`;
+  return day.toilet.totalDurationSeconds === null
+    ? '时长未记录'
+    : `已记时长 ${formatRecordedDuration(day.toilet.totalDurationSeconds)}`;
 }
 
 function sharingSummary(settings: FriendSettings) {
@@ -581,10 +584,6 @@ function dataLevelLabel(level: FriendDataLevel) {
 
 function historyDaysLabel(days: FriendHistoryDays) {
   return days === 1 ? '仅今天' : `${days} 天`;
-}
-
-function formatMinutes(seconds: number) {
-  return `${Math.max(0, Math.round(seconds / 60))} 分钟`;
 }
 
 function formatDate(value: string) {

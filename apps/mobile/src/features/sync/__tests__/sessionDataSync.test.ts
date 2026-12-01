@@ -7,6 +7,7 @@ import { runMigrations } from '../../../storage/migrations';
 import { bindActiveLocalProfileToUser, restoreLocalProfile } from '../../../storage/localDataProfile';
 import { syncCompleteHealthData } from '../fullDataSync';
 import { readDataSyncOverview } from '../../../storage/dataSyncOutbox';
+import { getDailyDataDetails } from '../../data/dailyData';
 
 const mocks = vi.hoisted(() => ({
   db: vi.fn(),
@@ -14,11 +15,9 @@ const mocks = vi.hoisted(() => ({
   pull: vi.fn(),
   hydrate: vi.fn(),
   reset: vi.fn(),
-  rebuild: vi.fn(),
 }));
 vi.mock('../../../api/client', () => ({ dataSyncApi: { push: mocks.push, pull: mocks.pull } }));
 vi.mock('../../../storage/db', () => ({ initializeDatabase: mocks.db }));
-vi.mock('../../data/dailyData', () => ({ rebuildDailySummary: mocks.rebuild }));
 vi.mock('../../growth/growthEventTracker', () => ({ trackGrowthEvent: vi.fn() }));
 vi.mock('../../habits/habitStore', () => ({
   useHabitStore: { getState: () => ({ hydrate: mocks.hydrate, reset: mocks.reset }) },
@@ -107,6 +106,54 @@ describe('complete sync session boundaries with SQLite', () => {
     mocks.pull.mockRejectedValueOnce(new Error('offline again'));
     await expect(syncCompleteHealthData()).rejects.toThrow('offline again');
     expect((await readDataSyncOverview('profile-A')).lastCompletedAt).toBe(completed);
+  });
+
+  it('keeps unknown observations and manual visit dates intact across pull and detail reads', async () => {
+    const visit = {
+      startedAt: timestamp,
+      endedAt: timestamp,
+      localDate: date,
+      durationSeconds: null,
+      source: 'manual',
+      outcome: 'not_passed',
+      feeling: null,
+      bleeding: true,
+      discomfort: null,
+      stoolShape: null,
+      stoolColor: null,
+      signals: [],
+    } as const;
+    mocks.pull.mockResolvedValueOnce({
+      ...pullResponse(),
+      changes: [
+        {
+          entityType: 'toilet_session',
+          entityId: 'manual',
+          operation: 'upsert',
+          payload: { ...visit, signals: [] },
+          serverUpdatedAt: timestamp,
+          version: 1,
+        },
+      ],
+      nextCursor: '1',
+    } satisfies DataSyncPullResponse);
+    await syncCompleteHealthData();
+    const details = await getDailyDataDetails(date);
+    expect(details.toiletSessions[0]).toMatchObject({
+      source: 'manual',
+      outcome: 'not_passed',
+      feeling: null,
+      bleeding: true,
+      discomfort: null,
+      durationSeconds: null,
+    });
+    expect(details.summary.toilet).toMatchObject({
+      sessionCount: 1,
+      maxDurationSeconds: null,
+      medianDurationSeconds: null,
+      feelingCounts: {},
+      attentionCount: 1,
+    });
   });
 
   it('does not stamp completion if a new local change appears before the final transaction', async () => {

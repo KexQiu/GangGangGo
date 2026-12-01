@@ -1,13 +1,13 @@
 import { type SQLiteDatabase } from 'expo-sqlite';
 
-const latestVersion = 5;
+const latestVersion = 6;
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
   const version = row?.user_version ?? 0;
   if (version === latestVersion) return;
-  if (![0, 1, 2, 3, 4].includes(version)) throw new Error(`Unsupported database version: ${version}`);
+  if (![0, 1, 2, 3, 4, 5].includes(version)) throw new Error(`Unsupported database version: ${version}`);
 
   await db.withTransactionAsync(async () => {
     if (version === 0)
@@ -216,7 +216,8 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     `);
     if (version < 4)
       await db.execAsync('ALTER TABLE data_sync_state ADD COLUMN last_completed_at TEXT; PRAGMA user_version = 4;');
-    await db.execAsync(trainingV5Migration);
+    if (version < 5) await db.execAsync(trainingV5Migration);
+    await db.execAsync(toiletV6Migration);
   });
 }
 
@@ -260,4 +261,58 @@ CREATE TABLE training_preferences (
  value_json TEXT NOT NULL, updated_at TEXT NOT NULL, sync_version INTEGER NOT NULL DEFAULT 0
 );
 PRAGMA user_version = 5;
+`;
+
+const toiletV6Migration = `
+CREATE TABLE toilet_sessions_v6 (
+  id TEXT PRIMARY KEY NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT NOT NULL,
+  duration_seconds INTEGER,
+  feeling TEXT,
+  discomfort INTEGER,
+  bleeding INTEGER,
+  stool_shape TEXT,
+  stool_color TEXT,
+  signals_json TEXT NOT NULL DEFAULT '[]',
+  profile_id TEXT NOT NULL DEFAULT 'local-default',
+  local_date TEXT,
+  updated_at TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT,
+  sync_version INTEGER NOT NULL DEFAULT 0,
+  outcome TEXT CHECK (outcome IN ('passed','not_passed')),
+  source TEXT CHECK (source IN ('timer','manual')),
+  time_precision TEXT NOT NULL DEFAULT 'minute' CHECK (time_precision IN ('day','minute'))
+);
+INSERT INTO toilet_sessions_v6 (id, started_at, ended_at, duration_seconds, feeling, discomfort, bleeding,
+  stool_shape, stool_color, signals_json, profile_id, local_date, updated_at, deleted_at, sync_version)
+SELECT id, started_at, ended_at, duration_seconds, feeling, discomfort, bleeding,
+  stool_shape, stool_color, signals_json, profile_id, local_date, updated_at, deleted_at, sync_version
+FROM toilet_sessions;
+DROP TABLE toilet_sessions;
+ALTER TABLE toilet_sessions_v6 RENAME TO toilet_sessions;
+CREATE INDEX idx_toilet_sessions_ended_at_id ON toilet_sessions (ended_at DESC, id DESC);
+CREATE INDEX idx_toilet_sessions_profile_date ON toilet_sessions (profile_id, local_date DESC, id DESC);
+CREATE INDEX idx_toilet_sessions_profile_ended_at_id ON toilet_sessions (profile_id, ended_at DESC, id DESC);
+
+ALTER TABLE daily_activity_summaries RENAME COLUMN toilet_max_duration_seconds TO previous_max;
+ALTER TABLE daily_activity_summaries RENAME COLUMN toilet_median_duration_seconds TO previous_median;
+ALTER TABLE daily_activity_summaries RENAME COLUMN toilet_total_duration_seconds TO previous_total;
+ALTER TABLE daily_activity_summaries ADD COLUMN toilet_max_duration_seconds INTEGER;
+ALTER TABLE daily_activity_summaries ADD COLUMN toilet_median_duration_seconds INTEGER;
+ALTER TABLE daily_activity_summaries ADD COLUMN toilet_total_duration_seconds INTEGER DEFAULT 0;
+UPDATE daily_activity_summaries AS s SET
+  toilet_median_duration_seconds = previous_median,
+  toilet_feeling_counts_json = json_remove(toilet_feeling_counts_json, '$.normal'),
+  toilet_total_duration_seconds = previous_total,
+  toilet_max_duration_seconds = CASE
+    WHEN toilet_session_count = 0 THEN 0
+    WHEN previous_max > 0 THEN previous_max
+    ELSE (SELECT MAX(t.duration_seconds) FROM toilet_sessions t
+          WHERE t.profile_id = s.profile_id AND t.local_date = s.date AND t.deleted_at IS NULL
+          HAVING COUNT(*) = s.toilet_session_count) END;
+ALTER TABLE daily_activity_summaries DROP COLUMN previous_max;
+ALTER TABLE daily_activity_summaries DROP COLUMN previous_median;
+ALTER TABLE daily_activity_summaries DROP COLUMN previous_total;
+PRAGMA user_version = 6;
 `;

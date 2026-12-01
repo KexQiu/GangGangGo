@@ -56,6 +56,15 @@ export function createToiletRecordFormStyles(colors: ThemeColors) {
       fontSize: 14,
       fontWeight: '800',
     },
+    observationTimeInput: {
+      color: colors.text,
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 12,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
     customSignalAddButton: {
       alignItems: 'center',
       backgroundColor: colors.primarySoft,
@@ -286,40 +295,6 @@ export function createToiletRecordFormStyles(colors: ThemeColors) {
     pressed: {
       opacity: 0.78,
       transform: [{ scale: 0.98 }],
-    },
-    priorityChoice: {
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      flex: 1,
-      minHeight: 108,
-      padding: 13,
-    },
-    priorityChoiceCaption: {
-      color: colors.textMuted,
-      fontSize: 12,
-      fontWeight: '600',
-      lineHeight: 17,
-      marginTop: 5,
-    },
-    priorityChoiceSelected: {
-      backgroundColor: colors.dangerSoft,
-      borderColor: colors.danger,
-    },
-    priorityChoiceTitle: {
-      color: colors.text,
-      fontSize: 14,
-      fontWeight: '800',
-      marginTop: 10,
-    },
-    priorityChoiceTitleSelected: {
-      color: colors.danger,
-    },
-    priorityGrid: {
-      flexDirection: 'row',
-      gap: 8,
-      marginBottom: 18,
     },
     removeSignalButton: {
       alignItems: 'center',

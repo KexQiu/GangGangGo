@@ -201,13 +201,13 @@ const detailedToiletSchema = z
     feelingCounts: countMapSchema,
     level: z.literal('detailed'),
     longSessionCount: z.number().int().min(0),
-    maxDurationSeconds: z.number().int().min(0),
-    medianDurationSeconds: z.number().int().min(0),
+    maxDurationSeconds: z.number().int().min(0).nullable().default(null),
+    medianDurationSeconds: z.number().int().min(0).nullable(),
     sessionCount: z.number().int().min(0),
     shapeCounts: countMapSchema,
     signalCounts: countMapSchema,
     toiletRecorded: z.boolean(),
-    totalDurationSeconds: z.number().int().min(0),
+    totalDurationSeconds: z.number().int().min(0).nullable(),
   })
   .strict();
 export const friendToiletDataSchema = z.discriminatedUnion('level', [

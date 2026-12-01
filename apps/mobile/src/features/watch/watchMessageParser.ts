@@ -1,4 +1,4 @@
-import { trainingSessionSyncPayloadSchema } from '@xiaotidu/contracts';
+import { isoDateSchema, isoDateTimeSchema, trainingSessionSyncPayloadSchema } from '@xiaotidu/contracts';
 import { type WatchEvent, type WatchEventAck } from './watchTypes';
 
 type ObjectValue = Record<string, unknown>;
@@ -45,7 +45,7 @@ export function extractWatchEvent(payload: unknown): WatchEvent | null {
     return { ...base, type: 'training_finished', payload: { session: { id: sessionId, ...session } } };
   }
   if (
-    event.type === 'habit_toggled' &&
+    (event.type === 'habit_toggled' || event.type === 'habit_selected') &&
     (data.habitKey === 'water' ||
       data.habitKey === 'fiber' ||
       data.habitKey === 'movement' ||
@@ -54,10 +54,21 @@ export function extractWatchEvent(payload: unknown): WatchEvent | null {
       data.level === null ||
       data.level === 'low' ||
       data.level === 'medium' ||
-      data.level === 'good')
+      data.level === 'good' ||
+      (event.type === 'habit_selected' && data.habitKey === 'bowel' && data.level === 'not_today'))
   ) {
     // Swift Codable 省略 nil；WCSession 的 property list 不接受 NSNull。
-    return { ...base, type: event.type, payload: { habitKey: data.habitKey, level: data.level ?? null } };
+    const habit = { habitKey: data.habitKey, level: data.level ?? null } as const;
+    if (event.type === 'habit_toggled') return { ...base, type: 'habit_toggled', payload: habit };
+    const date = isoDateSchema.safeParse(data.recordDate);
+    const recordVersion = data.recordVersion;
+    if (
+      !date.success ||
+      typeof recordVersion !== 'string' ||
+      (recordVersion !== 'empty' && !isoDateTimeSchema.safeParse(recordVersion).success)
+    )
+      return null;
+    return { ...base, type: 'habit_toggled', payload: { ...habit, snapshot: { date: date.data, recordVersion } } };
   }
   if (
     event.type === 'toilet_timer_action' &&

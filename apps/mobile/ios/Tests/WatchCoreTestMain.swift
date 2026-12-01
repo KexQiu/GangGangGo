@@ -119,8 +119,8 @@ struct WatchCoreTestMain {
       eventId: originalAccountBatch.events[0].id, disposition: .rejected)
     try expect(rejected.count == 24, "explicit rejection only removes the targeted event")
 
-    var expiredEvent = WatchOutboundEvent.habitToggled(
-      owner: owner, habitKey: "water", level: "good")
+    var expiredEvent = WatchOutboundEvent.habitSelected(
+      target: WatchHabitTarget(owner: owner, date: "2026-12-01", key: "water"), recordVersion: "empty", level: "good")
     expiredEvent.event.createdAt = ISO8601DateFormatter().string(
       from: Date(timeIntervalSinceNow: -(25 * 60 * 60)))
     _ = await queue.enqueue(expiredEvent)
@@ -133,9 +133,14 @@ struct WatchCoreTestMain {
     let (defaults, suiteName) = makeDefaults()
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let queue = WatchOfflineEventQueue(defaults: defaults)
-    let event = WatchOutboundEvent.habitToggled(owner: owner, habitKey: "water", level: nil)
+    let target = WatchHabitTarget(owner: owner, date: "2026-12-01", key: "water")
+    let version = "2026-12-01T01:00:00.000Z"
+    let event = WatchOutboundEvent.habitSelected(target: target, recordVersion: version, level: nil)
     let payload = event.messageDictionary?["event"] as? [String: Any]
     let fields = payload?["payload"] as? [String: Any]
+    try expect(payload?["type"] as? String == "habit_selected", "old phones must reject guarded changes")
+    try expect(fields?["recordVersion"] as? String == version && fields?["recordDate"] as? String == target.date,
+      "clear must carry the snapshot date and read version")
     try expect(
       fields?["level"] == nil,
       "clearing a habit must omit its level for the WatchConnectivity property list")
@@ -204,7 +209,10 @@ struct WatchCoreTestMain {
       config: .init(id: "quick", holdSeconds: 1, restSeconds: 1, rounds: 16))
     var delayed = WatchTrainingSession(owner: owner, mode: quick, startedAt: start, uptime: 0)
     delayed.sample(at: start.addingTimeInterval(3), uptime: 3)
-    delayed.sample(at: start.addingTimeInterval(5.1), uptime: 5.1)
+    var interruptionCues = 0
+    delayed.sample(at: start.addingTimeInterval(5.1), uptime: 5.1) { interruptionCues += 1 }
+    delayed.sample(at: start.addingTimeInterval(6), uptime: 6) { interruptionCues += 1 }
+    try expect(interruptionCues == 1, "a stalled hold must issue exactly one release cue")
     try expect(
       delayed.isPaused && delayed.interrupted && delayed.completedRepetitions == 0,
       "late tick must pause without skipping relaxation or credit")

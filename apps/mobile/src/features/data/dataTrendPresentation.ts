@@ -86,7 +86,8 @@ export function formatTrendValue(value: number | null, category: TrendCategory) 
   return formatRecordedDuration(Math.round(value * 60));
 }
 
-export function formatRecordedDuration(seconds: number) {
+export function formatRecordedDuration(seconds: number | null) {
+  if (seconds === null) return '时长未记录';
   if (seconds < 60) return `${seconds} 秒`;
   const minutes = Math.floor(seconds / 60);
   const remaining = seconds % 60;
@@ -119,9 +120,26 @@ function getTrendValue(summary: DailyActivitySummary, category: TrendCategory) {
     );
     return hasRecord ? summary.habit.completionCount : null;
   }
-  if (summary.toilet.sessionCount === 0) return null;
-  const longestDurationSeconds = summary.toilet.maxDurationSeconds || summary.toilet.medianDurationSeconds;
-  return longestDurationSeconds / 60;
+  const longest = getRecordedMaxDuration(summary.toilet);
+  return longest === null ? null : longest / 60;
+}
+
+export function getRecordedMaxDuration(
+  toilet: Pick<
+    DailyActivitySummary['toilet'],
+    'sessionCount' | 'maxDurationSeconds' | 'medianDurationSeconds' | 'totalDurationSeconds'
+  >,
+) {
+  const maximum = toilet.maxDurationSeconds;
+  if (!toilet.sessionCount || maximum == null) return null;
+  // Older caches used zero for a missing maximum, even on days with known positive durations.
+  if (maximum === 0 && ((toilet.medianDurationSeconds ?? 0) > 0 || (toilet.totalDurationSeconds ?? 0) > 0)) return null;
+  return maximum;
+}
+
+export function formatMaxDuration(toilet: Parameters<typeof getRecordedMaxDuration>[0]) {
+  const maximum = getRecordedMaxDuration(toilet);
+  return maximum === null ? '暂无最长时长' : formatRecordedDuration(maximum);
 }
 
 function getYAxisMax(values: Array<number | null>, category: TrendCategory) {

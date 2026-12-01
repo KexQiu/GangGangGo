@@ -118,7 +118,32 @@ struct WatchSessionManagerTestMain {
     restoredClient.onPayloadReceived?(["stateJson": String(decoding: data, as: UTF8.self)])
     try await Task.sleep(for: .milliseconds(20))
     try expect(restored.todayState == newer, "snapshot ordering must survive restart")
+    try await testHabitSelections(state)
     print("Watch session manager tests passed (mock transport)")
+  }
+
+  @MainActor
+  private static func testHabitSelections(_ base: WatchTodayState) async throws {
+    var state = base
+    let version = "2026-12-01T01:23:45.678Z"
+    state.date = WatchDateParser.localDay()
+    state.generatedAt = ISO8601DateFormatter().string(from: Date())
+    state.habits.recordVersion = version
+    let suite = "com.kex.xiaotidu.habit-tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let queue = WatchOfflineEventQueue(defaults: defaults)
+    let client = WatchConnectivityClient()
+    let manager = WatchSessionManager(connectivityClient: client, eventQueue: queue, stateStore: WatchStateStore(state: state))
+    let target = WatchHabitTarget(owner: state.account.owner!, date: state.date, key: "bowel")
+    manager.sendHabitSelection(target: target, recordVersion: "older", level: nil)
+    try expect(await queue.snapshot().count == 0, "a changed confirmation must not enqueue an old clear")
+    manager.sendHabitSelection(target: target, recordVersion: version, level: nil)
+    manager.sendHabitSelection(target: target, recordVersion: version, level: nil)
+    try await waitFor { manager.pendingEventCount == 1 }
+    try expect(await queue.snapshot().habitTargets == [target], "double tap must leave one pending choice")
+    try expect(manager.todayState.habits.bowelDone, "pending clear must not erase confirmed phone state")
+    try expect(manager.pendingHabitTargets.contains(target), "mark the edited item as pending")
   }
 
   private static func makeRecord() -> WatchTrainingRecord {

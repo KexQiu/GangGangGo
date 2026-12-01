@@ -228,6 +228,41 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     expect(rows('data_sync_outbox')).toHaveLength(2);
   });
 
+  it('requires the viewed version to clear and preserves intervening phone edits on first delivery', async () => {
+    const store = useHabitStore.getState();
+    const first = await store.setHabitLevel(date, 'bowel', 'not_today');
+    if (first.status !== 'saved') throw new Error('missing test record');
+    const event: WatchEvent = {
+      ...trainingEvent(),
+      id: 'clear-bowel',
+      type: 'habit_toggled',
+      payload: {
+        habitKey: 'bowel',
+        level: null,
+        snapshot: { date, recordVersion: first.value.updatedAt },
+      },
+    };
+    await store.setHabitLevel(date, 'bowel', 'low');
+    expect(await handleWatchEvent(event)).toMatchObject({ status: 'rejected' });
+    const legacy: WatchEvent = { ...event, id: 'old-watch-clear', payload: { habitKey: 'bowel', level: null } };
+    expect(await handleWatchEvent(legacy)).toMatchObject({ status: 'rejected' });
+    expect(await handleWatchEvent({ ...legacy, payload: { habitKey: 'bowel', level: 'good' } })).toMatchObject({
+      status: 'rejected',
+    });
+    expect(rows('habit_checkins')).toMatchObject([{ bowel: 'low' }]);
+    expect(rows('watch_event_receipts')).toHaveLength(0);
+    const version = useHabitStore.getState().checkIns[0]!.updatedAt;
+    const clear: WatchEvent = {
+      ...event,
+      id: 'explicit-clear',
+      payload: { ...event.payload, snapshot: { date, recordVersion: version } },
+    };
+    expect(await handleWatchEvent(clear)).toMatchObject({ status: 'accepted' });
+    await store.setHabitLevel(date, 'bowel', 'not_today');
+    expect(await handleWatchEvent(clear)).toMatchObject({ status: 'duplicate' });
+    expect(rows('habit_checkins')).toMatchObject([{ bowel: 'not_today' }]);
+  });
+
   it('preserves both fields when habit saves overlap', async () => {
     await Promise.all([
       useHabitStore.getState().setHabitLevel(date, 'water', 'good'),
@@ -296,7 +331,16 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     mocks.storage.setItem.mockRejectedValueOnce(new Error('storage unavailable'));
     const event = finishEvent();
     expect(await handleWatchEvent(event)).toMatchObject({ status: 'retryable' });
-    expect(rows('toilet_sessions')).toHaveLength(1);
+    expect(rows('toilet_sessions')).toMatchObject([
+      {
+        source: 'timer',
+        feeling: null,
+        outcome: null,
+        bleeding: null,
+        discomfort: null,
+        duration_seconds: event.payload.elapsedSeconds,
+      },
+    ]);
     expect(useToiletTimerSessionStore.getState().session?.id).toBe('timer-A');
     expect(await handleWatchEvent(event)).toMatchObject({ status: 'duplicate' });
     expect(useToiletTimerSessionStore.getState().session).toBeNull();

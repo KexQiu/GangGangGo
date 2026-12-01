@@ -8,7 +8,6 @@ export type HabitLevelStandard = {
 export type HabitStandard = {
   goodReference: string;
   levels: Record<HabitLevel, HabitLevelStandard>;
-  quickTargetLabel: string;
   title: string;
 };
 
@@ -30,7 +29,6 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
         label: '一般',
       },
     },
-    quickTargetLabel: '按实际填写',
     title: '排便情况',
   },
   fiber: {
@@ -50,7 +48,6 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
         label: '有一些',
       },
     },
-    quickTargetLabel: '较丰富',
     title: '蔬果与全谷',
   },
   movement: {
@@ -69,7 +66,6 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
         label: '10–29分钟',
       },
     },
-    quickTargetLabel: '至少30分钟',
     title: '活动/走动',
   },
   water: {
@@ -89,7 +85,6 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
         label: '4–7杯',
       },
     },
-    quickTargetLabel: '8杯及以上（约200 mL/杯）',
     title: '今日饮水',
   },
 };

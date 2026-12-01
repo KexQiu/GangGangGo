@@ -1,4 +1,8 @@
-import { trainingSessionSyncPayloadSchema, validTrainingParameters } from '@xiaotidu/contracts';
+import {
+  trainingSessionSyncPayloadSchema,
+  validTrainingParameters,
+  type TrainingPreferences,
+} from '@xiaotidu/contracts';
 import { getTrainingPreset, isTrainingPresetId } from './presets';
 import type { TrainingPreset, TrainingSession, TrainingFeedback, TrainingEndReason } from './trainingTypes';
 
@@ -56,6 +60,17 @@ function withoutId({ id: _id, ...session }: TrainingSession) {
 }
 function localDay(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function prepareTrainingSession(
+  presetId: string | undefined,
+  preferences: TrainingPreferences,
+  saved: TrainingCheckpoint | null,
+  persist: (checkpoint: TrainingCheckpoint) => void,
+) {
+  const base = getTrainingPreset(saved?.presetId ?? presetId);
+  if (!preferences.onboardingSeen && !saved?.draft) return { guidePresetId: base.id } as const;
+  return { clock: new TrainingClock({ ...base, ...preferences.presets[base.id] }, saved, persist) } as const;
 }
 
 /** 阶段只能在收到边界回调后推进；墙钟仅用于记录日期。 */

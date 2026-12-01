@@ -804,14 +804,23 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                       "additionalProperties": false,
                       "properties": {
                         "bleeding": {
-                          "type": "boolean",
+                          "type": [
+                            "boolean",
+                            "null",
+                          ],
                         },
                         "discomfort": {
-                          "type": "boolean",
+                          "type": [
+                            "boolean",
+                            "null",
+                          ],
                         },
                         "durationSeconds": {
                           "minimum": 0,
-                          "type": "integer",
+                          "type": [
+                            "integer",
+                            "null",
+                          ],
                         },
                         "endedAt": {
                           "$ref": "#/components/schemas/IsoDateTime",
@@ -821,11 +830,26 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                             "smooth",
                             "normal",
                             "difficult",
+                            null,
                           ],
-                          "type": "string",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
                         },
                         "localDate": {
                           "$ref": "#/components/schemas/IsoDate",
+                        },
+                        "outcome": {
+                          "enum": [
+                            "passed",
+                            "not_passed",
+                            null,
+                          ],
+                          "type": [
+                            "string",
+                            "null",
+                          ],
                         },
                         "signals": {
                           "items": {
@@ -850,6 +874,13 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                           },
                           "maxItems": 5,
                           "type": "array",
+                        },
+                        "source": {
+                          "enum": [
+                            "timer",
+                            "manual",
+                          ],
+                          "type": "string",
                         },
                         "startedAt": {
                           "$ref": "#/components/schemas/IsoDateTime",
@@ -876,6 +907,13 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                             "string",
                             "null",
                           ],
+                        },
+                        "timePrecision": {
+                          "enum": [
+                            "day",
+                            "minute",
+                          ],
+                          "type": "string",
                         },
                       },
                       "required": [
@@ -1319,14 +1357,23 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                           "additionalProperties": false,
                           "properties": {
                             "bleeding": {
-                              "type": "boolean",
+                              "type": [
+                                "boolean",
+                                "null",
+                              ],
                             },
                             "discomfort": {
-                              "type": "boolean",
+                              "type": [
+                                "boolean",
+                                "null",
+                              ],
                             },
                             "durationSeconds": {
                               "minimum": 0,
-                              "type": "integer",
+                              "type": [
+                                "integer",
+                                "null",
+                              ],
                             },
                             "endedAt": {
                               "$ref": "#/components/schemas/IsoDateTime",
@@ -1336,11 +1383,26 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                                 "smooth",
                                 "normal",
                                 "difficult",
+                                null,
                               ],
-                              "type": "string",
+                              "type": [
+                                "string",
+                                "null",
+                              ],
                             },
                             "localDate": {
                               "$ref": "#/components/schemas/IsoDate",
+                            },
+                            "outcome": {
+                              "enum": [
+                                "passed",
+                                "not_passed",
+                                null,
+                              ],
+                              "type": [
+                                "string",
+                                "null",
+                              ],
                             },
                             "signals": {
                               "items": {
@@ -1365,6 +1427,13 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                               },
                               "maxItems": 5,
                               "type": "array",
+                            },
+                            "source": {
+                              "enum": [
+                                "timer",
+                                "manual",
+                              ],
+                              "type": "string",
                             },
                             "startedAt": {
                               "$ref": "#/components/schemas/IsoDateTime",
@@ -1391,6 +1460,13 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                                 "string",
                                 "null",
                               ],
+                            },
+                            "timePrecision": {
+                              "enum": [
+                                "day",
+                                "minute",
+                              ],
+                              "type": "string",
                             },
                           },
                           "required": [
@@ -1771,14 +1847,23 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                       "additionalProperties": false,
                       "properties": {
                         "bleeding": {
-                          "type": "boolean",
+                          "type": [
+                            "boolean",
+                            "null",
+                          ],
                         },
                         "discomfort": {
-                          "type": "boolean",
+                          "type": [
+                            "boolean",
+                            "null",
+                          ],
                         },
                         "durationSeconds": {
                           "minimum": 0,
-                          "type": "integer",
+                          "type": [
+                            "integer",
+                            "null",
+                          ],
                         },
                         "endedAt": {
                           "$ref": "#/components/schemas/IsoDateTime",
@@ -1788,11 +1873,26 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                             "smooth",
                             "normal",
                             "difficult",
+                            null,
                           ],
-                          "type": "string",
+                          "type": [
+                            "string",
+                            "null",
+                          ],
                         },
                         "localDate": {
                           "$ref": "#/components/schemas/IsoDate",
+                        },
+                        "outcome": {
+                          "enum": [
+                            "passed",
+                            "not_passed",
+                            null,
+                          ],
+                          "type": [
+                            "string",
+                            "null",
+                          ],
                         },
                         "signals": {
                           "items": {
@@ -1817,6 +1917,13 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                           },
                           "maxItems": 5,
                           "type": "array",
+                        },
+                        "source": {
+                          "enum": [
+                            "timer",
+                            "manual",
+                          ],
+                          "type": "string",
                         },
                         "startedAt": {
                           "$ref": "#/components/schemas/IsoDateTime",
@@ -1843,6 +1950,13 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                             "string",
                             "null",
                           ],
+                        },
+                        "timePrecision": {
+                          "enum": [
+                            "day",
+                            "minute",
+                          ],
+                          "type": "string",
                         },
                       },
                       "required": [
@@ -2547,12 +2661,19 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                     "type": "integer",
                   },
                   "maxDurationSeconds": {
+                    "default": null,
                     "minimum": 0,
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null",
+                    ],
                   },
                   "medianDurationSeconds": {
                     "minimum": 0,
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null",
+                    ],
                   },
                   "sessionCount": {
                     "minimum": 0,
@@ -2577,7 +2698,10 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                   },
                   "totalDurationSeconds": {
                     "minimum": 0,
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null",
+                    ],
                   },
                 },
                 "required": [
@@ -2586,7 +2710,6 @@ exports[`OpenAPI document > matches the registered route and contract schema sna
                   "feelingCounts",
                   "level",
                   "longSessionCount",
-                  "maxDurationSeconds",
                   "medianDurationSeconds",
                   "sessionCount",
                   "shapeCounts",

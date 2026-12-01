@@ -641,24 +641,62 @@
                       "type": "object",
                       "properties": {
                         "bleeding": {
-                          "type": "boolean"
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
                         },
                         "discomfort": {
-                          "type": "boolean"
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
                         },
                         "durationSeconds": {
-                          "type": "integer",
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
                           "minimum": 0
                         },
                         "endedAt": {
                           "$ref": "#/components/schemas/IsoDateTime"
                         },
                         "feeling": {
-                          "type": "string",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "enum": [
                             "smooth",
                             "normal",
-                            "difficult"
+                            "difficult",
+                            null
+                          ]
+                        },
+                        "outcome": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "passed",
+                            "not_passed",
+                            null
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "timer",
+                            "manual"
+                          ]
+                        },
+                        "timePrecision": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "minute"
                           ]
                         },
                         "localDate": {
@@ -1149,24 +1187,62 @@
                           "type": "object",
                           "properties": {
                             "bleeding": {
-                              "type": "boolean"
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             },
                             "discomfort": {
-                              "type": "boolean"
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             },
                             "durationSeconds": {
-                              "type": "integer",
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
                               "minimum": 0
                             },
                             "endedAt": {
                               "$ref": "#/components/schemas/IsoDateTime"
                             },
                             "feeling": {
-                              "type": "string",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
                               "enum": [
                                 "smooth",
                                 "normal",
-                                "difficult"
+                                "difficult",
+                                null
+                              ]
+                            },
+                            "outcome": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "enum": [
+                                "passed",
+                                "not_passed",
+                                null
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "timer",
+                                "manual"
+                              ]
+                            },
+                            "timePrecision": {
+                              "type": "string",
+                              "enum": [
+                                "day",
+                                "minute"
                               ]
                             },
                             "localDate": {
@@ -1595,24 +1671,62 @@
                       "type": "object",
                       "properties": {
                         "bleeding": {
-                          "type": "boolean"
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
                         },
                         "discomfort": {
-                          "type": "boolean"
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
                         },
                         "durationSeconds": {
-                          "type": "integer",
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
                           "minimum": 0
                         },
                         "endedAt": {
                           "$ref": "#/components/schemas/IsoDateTime"
                         },
                         "feeling": {
-                          "type": "string",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
                           "enum": [
                             "smooth",
                             "normal",
-                            "difficult"
+                            "difficult",
+                            null
+                          ]
+                        },
+                        "outcome": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "passed",
+                            "not_passed",
+                            null
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "timer",
+                            "manual"
+                          ]
+                        },
+                        "timePrecision": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "minute"
                           ]
                         },
                         "localDate": {
@@ -2988,11 +3102,18 @@
                     "minimum": 0
                   },
                   "maxDurationSeconds": {
-                    "type": "integer",
-                    "minimum": 0
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "default": null
                   },
                   "medianDurationSeconds": {
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
                     "minimum": 0
                   },
                   "sessionCount": {
@@ -3017,7 +3138,10 @@
                     "type": "boolean"
                   },
                   "totalDurationSeconds": {
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
                     "minimum": 0
                   }
                 },
@@ -3027,7 +3151,6 @@
                   "feelingCounts",
                   "level",
                   "longSessionCount",
-                  "maxDurationSeconds",
                   "medianDurationSeconds",
                   "sessionCount",
                   "shapeCounts",

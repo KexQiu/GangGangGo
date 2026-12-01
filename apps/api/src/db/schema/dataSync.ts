@@ -86,11 +86,14 @@ export const syncedToiletSessions = pgTable(
   'synced_toilet_sessions',
   {
     ...ownedRecord,
-    bleeding: boolean('bleeding').notNull().default(false),
-    discomfort: boolean('discomfort').notNull().default(false),
-    durationSeconds: integer('duration_seconds').notNull(),
+    bleeding: boolean('bleeding'),
+    discomfort: boolean('discomfort'),
+    durationSeconds: integer('duration_seconds'),
     endedAt: timestamp('ended_at', { withTimezone: true }).notNull(),
-    feeling: text('feeling').notNull(),
+    feeling: text('feeling'),
+    outcome: text('outcome'),
+    source: text('source'),
+    timePrecision: text('time_precision').notNull().default('minute'),
     localDate: date('local_date', { mode: 'string' }).notNull(),
     signals: jsonb('signals')
       .$type<Array<{ id: string; label: string }>>()

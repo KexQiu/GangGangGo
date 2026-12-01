@@ -13,6 +13,7 @@ struct WatchTodayState: Codable, Equatable {
   }
 
   struct Habits: Codable, Equatable {
+    var recordVersion: String? = nil
     var bowelDone: Bool
     var completion: Int
     var fiberDone: Bool
@@ -234,7 +235,14 @@ enum WatchSharedStateStore {
   }
 }
 
-private enum WatchDateParser {
+enum WatchDateParser {
+  static func localDay(_ date: Date = Date()) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    let parts = calendar.dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+  }
+
   private static let fractionalFormatter: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

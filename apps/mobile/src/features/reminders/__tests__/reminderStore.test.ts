@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   permission: vi.fn(),
   request: vi.fn(),
   cancel: vi.fn(),
+  confirmPause: vi.fn(),
   sync: vi.fn(),
 }));
 vi.mock('../../../storage/repositories/reminderRepository', () => ({
@@ -17,6 +18,7 @@ vi.mock('../../../storage/repositories/reminderRepository', () => ({
 }));
 vi.mock('../notificationService', () => ({
   cancelReminderNotifications: mocks.cancel,
+  confirmTrainingRemindersPaused: mocks.confirmPause,
   getReminderPermissionState: mocks.permission,
   requestReminderPermission: mocks.request,
   syncReminderNotifications: mocks.sync,
@@ -33,9 +35,29 @@ beforeEach(() => {
     isSyncing: false,
     error: null,
     retrySave: null,
+    trainingPauseConfirmed: false,
     scheduledCount: 0,
     nextReminderAt: null,
   });
+});
+
+it('confirms a saved pause only after the system queue clears and retries without rewriting other settings', async () => {
+  const initial = { ...defaultReminderSettings, kegelEnabled: true, kegelTimes: ['09:30'], sedentaryEnabled: true };
+  mocks.read.mockResolvedValue(initial);
+  mocks.sync.mockRejectedValueOnce(new Error('cancel failed'));
+  await useReminderStore.getState().updateSettings({ kegelEnabled: false });
+  expect(useReminderStore.getState()).toMatchObject({
+    trainingPauseConfirmed: false,
+    error: 'cancel failed',
+    settings: { kegelEnabled: false, kegelTimes: initial.kegelTimes, sedentaryEnabled: true },
+  });
+  expect(mocks.confirmPause).not.toHaveBeenCalled();
+  mocks.confirmPause.mockRejectedValueOnce(new Error('still scheduled'));
+  await useReminderStore.getState().syncSchedule();
+  expect(useReminderStore.getState()).toMatchObject({ error: 'still scheduled', trainingPauseConfirmed: false });
+  await useReminderStore.getState().syncSchedule();
+  expect(useReminderStore.getState()).toMatchObject({ error: null, trainingPauseConfirmed: true });
+  expect(mocks.write).toHaveBeenCalledTimes(1);
 });
 
 it('applies rapid quiet-time changes to the last saved value, including while preferences are loading', async () => {

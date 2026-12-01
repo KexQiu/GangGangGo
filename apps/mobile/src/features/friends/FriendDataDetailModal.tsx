@@ -5,6 +5,7 @@ import { LockKeyhole } from 'lucide-react-native';
 
 import type { FriendDataLevel, FriendSharedDay } from '@xiaotidu/contracts';
 
+import { formatMaxDuration, formatRecordedDuration } from '../data/dataTrendPresentation';
 import { AppSheet } from '../../components/AppSheet';
 import { useAppTheme } from '../../theme/themeProvider';
 import { getHabitLevelStandard } from '../habits/habitStandards';
@@ -145,14 +146,17 @@ export function FriendDataDetailModal({ day, onClose }: Props) {
               <LockedState />
             ) : displayedDay.toilet.level === 'summary' ? (
               <Text style={styles.summaryCopy}>
-                {displayedDay.toilet.toiletRecorded ? '今天有完成记录。' : '今天还没有记录。'}
+                {displayedDay.toilet.toiletRecorded ? '今天有如厕记录。' : '今天还没有记录。'}
               </Text>
             ) : (
               <>
                 <View style={styles.metricRow}>
                   <Metric label="记录次数" value={`${displayedDay.toilet.sessionCount} 次`} />
-                  <Metric label="累计时长" value={formatMinutes(displayedDay.toilet.totalDurationSeconds)} />
-                  <Metric label="最长一次" value={formatMinutes(displayedDay.toilet.maxDurationSeconds)} />
+                  <Metric
+                    label="已记时长合计"
+                    value={formatRecordedDuration(displayedDay.toilet.totalDurationSeconds)}
+                  />
+                  <Metric label="最长一次" value={formatMaxDuration(displayedDay.toilet)} />
                 </View>
                 <View style={styles.noticeRow}>
                   <Text style={styles.noticeText}>达到10分钟 {displayedDay.toilet.longSessionCount} 次</Text>

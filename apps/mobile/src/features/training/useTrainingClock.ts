@@ -1,17 +1,18 @@
 import { loadTrainingCheckpoint } from './trainingCheckpointMigration';
 import AsyncStorage from 'expo-sqlite/kv-store';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import { useCallback, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 import { authSessionContext } from '../../api/sessionContext';
 import { defaultLocalProfileId } from '../../storage/localDataProfile';
 import { useAuthStore } from '../account/authStore';
-import { TrainingClock } from './trainingClock';
+import { prepareTrainingSession, type TrainingClock } from './trainingClock';
 import { startTrainingClockLifecycle } from './trainingClockLifecycle';
-import { getTrainingPreset } from './presets';
 import { useTrainingPreferencesStore } from './trainingPreferencesStore';
 
 export function useTrainingClock(presetId: string | undefined) {
+  const router = useRouter();
   const runtime = useRef<{ clock: TrainingClock; generation: number; key: string } | null>(null);
   const accountReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
   const generation = useAuthStore(() => authSessionContext.getGeneration());
@@ -43,18 +44,21 @@ export function useTrainingClock(presetId: string | undefined) {
             const key = `xiaotidu-active-training-v2:${profileId}`;
             const oldKey = `xiaotidu-active-training:${profileId}`;
             const saved = loadTrainingCheckpoint(AsyncStorage, key, oldKey);
-            const base = getTrainingPreset(presetId);
-            const clock = new TrainingClock(
-              { ...base, ...preferences.preferences.presets[base.id] },
-              saved,
-              (checkpoint) => {
-                authSessionContext.assertGeneration(generation);
-                AsyncStorage.setItemSync(key, JSON.stringify(checkpoint));
-              },
-            );
-            runtime.current = { clock, generation, key };
+            const entry = prepareTrainingSession(presetId, preferences.preferences, saved, (checkpoint) => {
+              authSessionContext.assertGeneration(generation);
+              AsyncStorage.setItemSync(key, JSON.stringify(checkpoint));
+            });
+            if (entry.guidePresetId) {
+              router.replace({ pathname: '/training/guide', params: { presetId: entry.guidePresetId } });
+              return;
+            }
+            runtime.current = { clock: entry.clock, generation, key };
           }
-          lifecycle.current = startTrainingClockLifecycle(runtime.current.clock, publish);
+          lifecycle.current = startTrainingClockLifecycle(runtime.current.clock, publish, () => {
+            if (!authSessionContext.isGenerationCurrent(generation)) return;
+            void Haptics.selectionAsync().catch(() => undefined);
+            AccessibilityInfo.announceForAccessibility('练习已暂停，请充分放松。');
+          });
           setReady(true);
           publish(null);
         } catch (error) {
@@ -68,7 +72,7 @@ export function useTrainingClock(presetId: string | undefined) {
       };
       // 点「重新读取训练进度」时，页面仍在前台，也要再执行一次读取。
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [accountReady, generation, presetId, publish, readAttempt]),
+    }, [accountReady, generation, presetId, publish, readAttempt, router]),
   );
   const confirmPrompt = useCallback(() => {
     const current = runtime.current;

@@ -39,6 +39,9 @@ export const syncDisclosureFields = {
     localDate: '记录日期',
     durationSeconds: '具体时长',
     feeling: '排便感受',
+    outcome: '本次是否排出',
+    source: '计时或手动补记',
+    timePrecision: '是否只记日期',
     discomfort: '不适',
     bleeding: '便血',
     stoolShape: '形状',
@@ -89,7 +92,7 @@ export const friendDisclosureFields = {
     detailed: {
       toiletRecorded: '当天是否有记录',
       sessionCount: '记录次数',
-      totalDurationSeconds: '总时长',
+      totalDurationSeconds: '已记录时长合计',
       medianDurationSeconds: '时长中位数',
       maxDurationSeconds: '最长时长',
       longSessionCount: '达到10分钟的次数',

@@ -86,18 +86,20 @@ export async function enqueueUnsyncedProfileData(db: SQLiteDatabase, profileId: 
         'toilet_session',
         id,
         'upsert',
-        json_object(
-          'bleeding', json(CASE WHEN bleeding <> 0 THEN 'true' ELSE 'false' END),
-          'discomfort', json(CASE WHEN discomfort <> 0 THEN 'true' ELSE 'false' END),
+        json_patch(json_object(
+          'bleeding', json(CASE WHEN bleeding IS NULL THEN 'null' WHEN bleeding <> 0 THEN 'true' ELSE 'false' END),
+          'discomfort', json(CASE WHEN discomfort IS NULL THEN 'null' WHEN discomfort <> 0 THEN 'true' ELSE 'false' END),
           'durationSeconds', duration_seconds,
           'endedAt', ended_at,
           'feeling', feeling,
+          'outcome', outcome,
+          'timePrecision', time_precision,
           'localDate', local_date,
           'signals', json(COALESCE(signals_json, '[]')),
           'startedAt', started_at,
           'stoolColor', stool_color,
           'stoolShape', stool_shape
-        ),
+        ), json_object('source', source)),
         updated_at
       FROM toilet_sessions record
       WHERE profile_id = $profileId

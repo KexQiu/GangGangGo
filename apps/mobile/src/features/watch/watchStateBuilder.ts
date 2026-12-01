@@ -20,11 +20,12 @@ export function buildWatchTodayState(now = new Date()): WatchTodayState {
   const auth = useAuthStore.getState();
   const user = getCachedCurrentUser();
   const entitlements = getCachedEntitlements();
-  const habitCheckIns = useHabitStore.getState().checkIns;
+  const habits = useHabitStore.getState();
   const trainingSessions = useTrainingStore.getState().sessions;
   const toiletSessions = useToiletStore.getState().sessions;
   const toiletSession = useToiletTimerSessionStore.getState().session;
-  const checkIn = getHabitCheckInForDate(habitCheckIns, date) ?? createEmptyHabitCheckIn(date);
+  const storedCheckIn = getHabitCheckInForDate(habits.checkIns, date);
+  const checkIn = storedCheckIn ?? createEmptyHabitCheckIn(date);
   const completedSets = getTodayCompletedTrainingCount(trainingSessions, now);
   const toiletSessionCount = getTodayToiletSessionCount(toiletSessions, now);
   const owner = authSessionContext.current();
@@ -48,6 +49,7 @@ export function buildWatchTodayState(now = new Date()): WatchTodayState {
     date,
     generatedAt: now.toISOString(),
     habits: {
+      ...(canUseActions && habits.hasHydrated ? { recordVersion: storedCheckIn?.updatedAt ?? 'empty' } : {}),
       bowelDone: Boolean(checkIn.bowel),
       completion: clampHabitCompletion(calculateHabitCompletion(checkIn)),
       fiberDone: Boolean(checkIn.fiber),

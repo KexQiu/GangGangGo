@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getObservationMoment, readObservationTime } from '../manualObservationTime';
 
 import {
   acutePainGuidance,
@@ -12,8 +13,10 @@ import {
   worseningPainGuidance,
 } from '../../safety/healthGuidance';
 import {
+  applyToiletRecordEdits,
   builtInToiletSignals,
   createToiletRecordDraft,
+  getEditableToiletRecordDraft,
   getToiletRecordGuidance,
   isToiletStoolColor,
   MAX_TOILET_SIGNALS_PER_SESSION,
@@ -24,6 +27,22 @@ import {
 
 describe('toilet record logic', () => {
   const noSymptoms = { bleeding: false, discomfort: false };
+
+  it('validates local observation dates, including the full 90-day window and future minutes', () => {
+    const now = new Date(2026, 11, 1, 9, 15, 30);
+    expect(readObservationTime({ date: '2026-09-03', time: '0：00' }, now)).toBe(new Date(2026, 8, 3).toISOString());
+    const dateOnly = { date: '2026-12-01', time: '' };
+    expect(new Date(readObservationTime(dateOnly, now)).getTime()).toBeLessThanOrEqual(now.getTime());
+    expect(getObservationMoment(new Date('2026-11-30T14:00:00Z'), '2026-12-01', 'day')).toEqual(dateOnly);
+    for (const [date, time] of [
+      ['2026-09-02', '23:59'],
+      ['2026-12-01', '09:16'],
+      ['2026-11-31', '10:30'],
+      ['2026-11-22', '24:00'],
+    ]) {
+      expect(() => readObservationTime({ date, time }, now)).toThrow();
+    }
+  });
 
   it('shows the same pain advice for the discomfort flag and the built-in abdominal pain entry', () => {
     const abdominalPain = builtInToiletSignals.find((signal) => signal.label === '腹痛')!;
@@ -71,6 +90,30 @@ describe('toilet record logic', () => {
     });
 
     expect(draft).toMatchObject({ signals: [], stoolColor: null, stoolShape: null });
+  });
+
+  it('only treats legacy preselected feelings and unchecked symptoms as unconfirmed', () => {
+    const legacy = {
+      id: 'legacy',
+      startedAt: '2026-09-27T10:00:00Z',
+      endedAt: '2026-09-27T10:03:00Z',
+      durationSeconds: 180,
+      feeling: 'normal' as const,
+      bleeding: false,
+      discomfort: true,
+    };
+    const draft = getEditableToiletRecordDraft(legacy);
+    expect(draft).toMatchObject({ feeling: null, bleeding: null, discomfort: true });
+    expect(applyToiletRecordEdits(legacy, draft)).toBe(legacy);
+    const confirmed = applyToiletRecordEdits(legacy, { ...draft, bleeding: false });
+    expect(confirmed).toMatchObject({ source: 'timer', bleeding: false, feeling: null, discomfort: true });
+    expect(getEditableToiletRecordDraft(confirmed)).toMatchObject({ feeling: null, bleeding: false, discomfort: true });
+    expect(applyToiletRecordEdits(legacy, { ...draft, feeling: 'normal' })).toMatchObject({
+      source: 'timer',
+      feeling: 'normal',
+      bleeding: null,
+    });
+    expect(getEditableToiletRecordDraft({ ...legacy, feeling: 'difficult' }).feeling).toBe('difficult');
   });
 
   it('accepts only the current color choices', () => {

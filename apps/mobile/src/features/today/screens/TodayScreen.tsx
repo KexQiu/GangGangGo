@@ -57,6 +57,7 @@ export default function HomeScreen() {
           !authReady || !timer ? 'idle' : !ownsToiletTimer(timer) ? 'other' : timer.isPaused ? 'paused' : 'running'
         }
         onPress={() => void openTimer()}
+        onAddObservation={() => router.push(routes.toiletManual)}
       />
       <PendingToiletRecords />
 

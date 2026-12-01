@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, isNull, lt, min, sql } from 'drizzle-orm';
 
 import {
+  buildDailyActivitySummary,
   habitCheckInSyncPayloadSchema,
   toiletSessionSyncPayloadSchema,
   toiletSignalPresetSyncPayloadSchema,
@@ -11,7 +12,6 @@ import {
   type DataSyncMutation,
   type DataSyncPullResponse,
   type DataSyncPushResponse,
-  type DailyActivitySummary,
 } from '@xiaotidu/contracts';
 
 import type { Database } from '../../db/client.js';
@@ -115,21 +115,29 @@ export function createDrizzleDataSyncService(
             )[0];
           if (!changeRow) throw new Error('Failed to append data sync change.');
 
-          if (changeRow.entityType === 'toilet_session' && changeRow.operation === 'upsert') {
-            const payload = toiletSessionSyncPayloadSchema.parse(changeRow.payload);
-            toiletEvents.push({
-              durationSeconds: payload.durationSeconds,
-              endedAt: payload.endedAt,
-              sourceEntityId: changeRow.entityId,
-            });
-          }
+          const change = rowToChange(changeRow);
+          collectToiletFinishedEvent(toiletEvents, change);
 
           if (!insertedChange) {
             acceptedMutationIds.push(mutation.mutationId);
-            changes.push(rowToChange(changeRow));
+            changes.push(change);
             continue;
           }
 
+          if (mutation.entityType === 'toilet_session' && mutation.operation === 'upsert') {
+            const [previous] = await transaction
+              .select({ localDate: syncedToiletSessions.localDate })
+              .from(syncedToiletSessions)
+              .where(
+                and(
+                  eq(syncedToiletSessions.userId, currentUser.id),
+                  eq(syncedToiletSessions.recordId, mutation.entityId),
+                  isNull(syncedToiletSessions.deletedAt),
+                ),
+              )
+              .limit(1);
+            if (previous) affectedDates.add(previous.localDate);
+          }
           await applyMutation(transaction, currentUser.id, mutation, changeRow.version, expiresAt);
           if (
             (mutation.entityType === 'toilet_signal_preset' || mutation.entityType === 'training_preferences') &&
@@ -148,7 +156,7 @@ export function createDrizzleDataSyncService(
           }
           if (localDate) affectedDates.add(localDate);
           acceptedMutationIds.push(mutation.mutationId);
-          changes.push(rowToChange(changeRow));
+          changes.push(change);
         }
 
         for (const date of affectedDates) {
@@ -192,14 +200,7 @@ export function createMockDataSyncService(options: { friendService?: FriendServi
         const existing = accepted.get(mutation.mutationId);
         if (existing) {
           responseChanges.push(existing);
-          if (existing.entityType === 'toilet_session' && existing.operation === 'upsert') {
-            const payload = toiletSessionSyncPayloadSchema.parse(existing.payload);
-            toiletEvents.push({
-              durationSeconds: payload.durationSeconds,
-              endedAt: payload.endedAt,
-              sourceEntityId: existing.entityId,
-            });
-          }
+          collectToiletFinishedEvent(toiletEvents, existing);
           continue;
         }
         version += 1;
@@ -214,14 +215,7 @@ export function createMockDataSyncService(options: { friendService?: FriendServi
         accepted.set(mutation.mutationId, change);
         userChanges.push(change);
         responseChanges.push(change);
-        if (mutation.entityType === 'toilet_session' && mutation.operation === 'upsert') {
-          const payload = toiletSessionSyncPayloadSchema.parse(mutation.payload);
-          toiletEvents.push({
-            durationSeconds: payload.durationSeconds,
-            endedAt: payload.endedAt,
-            sourceEntityId: mutation.entityId,
-          });
-        }
+        collectToiletFinishedEvent(toiletEvents, mutation);
       }
       mutationChangesByUser.set(currentUser.id, accepted);
       changesByUser.set(currentUser.id, userChanges);
@@ -231,6 +225,17 @@ export function createMockDataSyncService(options: { friendService?: FriendServi
       return { acceptedMutationIds: mutations.map((mutation) => mutation.mutationId), changes: responseChanges };
     },
   };
+}
+
+// A diary entry may describe an earlier visit. Only completed timers produce live friend notifications.
+function collectToiletFinishedEvent(
+  events: ToiletFinishedSyncEvent[],
+  change: Pick<DataSyncChange, 'entityType' | 'entityId' | 'operation' | 'payload'>,
+) {
+  if (change.entityType !== 'toilet_session' || change.operation !== 'upsert') return;
+  const payload = toiletSessionSyncPayloadSchema.parse(change.payload);
+  if (payload.source === 'manual' || payload.durationSeconds === null) return;
+  events.push({ durationSeconds: payload.durationSeconds, endedAt: payload.endedAt, sourceEntityId: change.entityId });
 }
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -327,10 +332,16 @@ async function applyMutation(
       });
   } else if (mutation.entityType === 'toilet_session') {
     const payload = toiletSessionSyncPayloadSchema.parse(mutation.payload);
+    const observation = {
+      ...payload,
+      outcome: payload.outcome ?? null,
+      source: payload.source ?? null,
+      timePrecision: payload.timePrecision ?? 'minute',
+    };
     await transaction
       .insert(syncedToiletSessions)
       .values({
-        ...payload,
+        ...observation,
         endedAt: new Date(payload.endedAt),
         expiresAt,
         recordId: mutation.entityId,
@@ -341,7 +352,7 @@ async function applyMutation(
       .onConflictDoUpdate({
         target: [syncedToiletSessions.userId, syncedToiletSessions.recordId],
         set: {
-          ...payload,
+          ...observation,
           deletedAt: null,
           endedAt: new Date(payload.endedAt),
           expiresAt,
@@ -441,7 +452,7 @@ async function rebuildDailySummary(transaction: Transaction, userId: string, dat
       ),
   ]);
   const habit = habits[0];
-  const summary = buildDailySummary(date, training, habit, toilets);
+  const summary = buildDailyActivitySummary(date, training, habit, toilets);
   const expiresAt = expirationForLocalDate(date, timeZone);
   await transaction
     .insert(dailyActivitySummaries)
@@ -450,46 +461,6 @@ async function rebuildDailySummary(transaction: Transaction, userId: string, dat
       target: [dailyActivitySummaries.userId, dailyActivitySummaries.localDate],
       set: { expiresAt, summary, updatedAt: new Date() },
     });
-}
-
-function buildDailySummary(
-  date: string,
-  training: Array<typeof syncedTrainingSessions.$inferSelect>,
-  habit: typeof syncedHabitCheckIns.$inferSelect | undefined,
-  toilets: Array<typeof syncedToiletSessions.$inferSelect>,
-): DailyActivitySummary {
-  const durations = toilets.map((session) => session.durationSeconds).sort((left, right) => left - right);
-  return {
-    date,
-    habit: {
-      bowel: habit?.bowel === 'not_today' ? 'not_today' : toHabitLevel(habit?.bowel),
-      completionCount: [habit?.water, habit?.fiber, habit?.movement, habit?.bowel].filter(Boolean).length,
-      fiber: toHabitLevel(habit?.fiber),
-      movement: toHabitLevel(habit?.movement),
-      water: toHabitLevel(habit?.water),
-    },
-    toilet: {
-      attentionCount: toilets.filter(
-        (session) =>
-          session.bleeding || session.discomfort || session.stoolColor === 'attention' || session.signals.length > 0,
-      ).length,
-      colorCounts: countValues(toilets.map((session) => session.stoolColor)),
-      feelingCounts: countValues(toilets.map((session) => session.feeling)),
-      longSessionCount: toilets.filter((session) => session.durationSeconds >= 10 * 60).length,
-      maxDurationSeconds: durations.at(-1) ?? 0,
-      medianDurationSeconds: median(durations),
-      sessionCount: toilets.length,
-      shapeCounts: countValues(toilets.map((session) => session.stoolShape)),
-      signalCounts: countValues(toilets.flatMap((session) => session.signals.map((signal) => signal.label))),
-      totalDurationSeconds: durations.reduce((total, value) => total + value, 0),
-    },
-    training: {
-      completedRepetitions: training.reduce((total, session) => total + session.completedRepetitions, 0),
-      sessionCount: training.length,
-      completedSessionCount: training.filter((session) => session.isCompleted).length,
-      totalDurationSeconds: training.reduce((total, session) => total + session.durationSeconds, 0),
-    },
-  };
 }
 
 function rowToChange(row: typeof dataSyncChanges.$inferSelect): DataSyncChange {
@@ -545,24 +516,6 @@ function zonedDateTimeToUtc(year: number, month: number, day: number, timeZone: 
     // Unknown time zones safely fall back to UTC.
   }
   return new Date(guess);
-}
-
-function countValues(values: Array<string | null | undefined>) {
-  const counts: Record<string, number> = {};
-  for (const value of values) if (value) counts[value] = (counts[value] ?? 0) + 1;
-  return counts;
-}
-
-function median(values: number[]) {
-  if (values.length === 0) return 0;
-  const middle = Math.floor(values.length / 2);
-  return values.length % 2 === 0
-    ? Math.round(((values[middle - 1] ?? 0) + (values[middle] ?? 0)) / 2)
-    : (values[middle] ?? 0);
-}
-
-function toHabitLevel(value: string | null | undefined): 'good' | 'low' | 'medium' | null {
-  return value === 'good' || value === 'low' || value === 'medium' ? value : null;
 }
 
 export async function purgeExpiredSyncedData(db: Database, now = new Date()) {

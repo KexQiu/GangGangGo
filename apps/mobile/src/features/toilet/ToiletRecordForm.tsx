@@ -13,10 +13,12 @@ import {
 } from '../../storage/repositories/toiletRepository';
 import { useAppTheme } from '../../theme/themeProvider';
 import { stoolColorGuidance } from '../safety/healthGuidance';
+import { type ManualRecordTime, type ObservationMoment, readObservationTime } from './manualObservationTime';
+import { ObservationMomentFields } from './components/ObservationMomentFields';
 import {
   DurationPickerSheet,
   OptionalChoiceRow,
-  PrioritySignalChoice,
+  SymptomChoice,
   QuickFeelingChoice,
   SafetyCard,
   SignalChip,
@@ -32,6 +34,7 @@ import {
 } from './toiletRecordLogic';
 import {
   type ToiletFeeling,
+  type ToiletOutcome,
   type ToiletRecordDraft,
   type ToiletSignal,
   type ToiletSignalPreset,
@@ -67,15 +70,21 @@ const feelingOptions: Array<{
 
 type ToiletRecordFormProps = {
   initialValue: ToiletRecordDraft;
+  legacyRecord?: Pick<ToiletRecordDraft, 'feeling' | 'bleeding' | 'discomfort'>;
   onOpenSafety?: () => void;
-  onSubmit: (draft: ToiletRecordDraft) => Promise<void>;
-  onDraftChange?: (draft: ToiletRecordDraft) => void;
+  manualMoment?: ObservationMoment;
+  recordedAt?: string;
+  onSubmit: (draft: ToiletRecordDraft, occurrence?: ManualRecordTime) => Promise<void>;
+  onDraftChange?: (draft: ToiletRecordDraft, timeChanged: boolean) => void;
   disabled?: boolean;
   submitLabel: string;
 };
 
 export function ToiletRecordForm({
   initialValue,
+  legacyRecord,
+  manualMoment,
+  recordedAt,
   onOpenSafety,
   onSubmit,
   onDraftChange,
@@ -84,17 +93,19 @@ export function ToiletRecordForm({
 }: ToiletRecordFormProps) {
   const { colors } = useAppTheme();
   const styles = createToiletRecordFormStyles(colors);
+  const [moment, setMoment] = useState(manualMoment);
+  const [outcome, setOutcome] = useState<ToiletOutcome | null>(initialValue.outcome ?? null);
   const [durationSeconds, setDurationSeconds] = useState(initialValue.durationSeconds);
   const [isDurationPickerVisible, setIsDurationPickerVisible] = useState(false);
   const [isDurationManuallyEdited, setIsDurationManuallyEdited] = useState(false);
   const [durationPickerMinutes, setDurationPickerMinutes] = useState(() =>
-    Math.floor(Math.max(1, initialValue.durationSeconds) / 60),
+    Math.floor(Math.max(1, initialValue.durationSeconds ?? 1) / 60),
   );
   const [durationPickerSeconds, setDurationPickerSeconds] = useState(
-    () => Math.max(1, initialValue.durationSeconds) % 60,
+    () => Math.max(1, initialValue.durationSeconds ?? 1) % 60,
   );
   const [durationPickerError, setDurationPickerError] = useState<string | null>(null);
-  const [feeling, setFeeling] = useState<ToiletFeeling>(initialValue.feeling);
+  const [feeling, setFeeling] = useState(initialValue.feeling);
   const [discomfort, setDiscomfort] = useState(initialValue.discomfort);
   const [bleeding, setBleeding] = useState(initialValue.bleeding);
   const [stoolShape, setStoolShape] = useState(initialValue.stoolShape ?? null);
@@ -114,23 +125,50 @@ export function ToiletRecordForm({
   const [isDetailSheetVisible, setIsDetailSheetVisible] = useState(false);
   const availableSignals = useMemo(() => [...builtInToiletSignals, ...customSignals], [customSignals]);
   const currentDuration = durationSeconds;
+  const legacyDefaults = [
+    legacyRecord?.feeling === 'normal' && '感受「一般」是预选项',
+    legacyRecord?.bleeding === false && '便血或血迹未勾选',
+    legacyRecord?.discomfort === false && '疼痛或不适未勾选',
+  ].filter(Boolean);
   const symptoms = { bleeding, discomfort, signals };
   const symptomText = getToiletRecordGuidance(symptoms);
   const safetyText = getToiletRecordGuidance({ ...symptoms, stoolColor });
   const hasLongToilet = isLongToiletSession(currentDuration);
-  const supplementalCount =
-    Number(Boolean(stoolShape)) + Number(Boolean(stoolColor)) + signals.length + Number(discomfort) + Number(bleeding);
+  const supplementalCount = Number(Boolean(stoolShape)) + Number(Boolean(stoolColor)) + signals.length;
   const supplementalSummary =
-    supplementalCount > 0 ? `已补充 ${supplementalCount} 项，可随时再改` : '可记便血、疼痛、便的形状和颜色';
+    supplementalCount > 0 ? `已补充 ${supplementalCount} 项，可随时再改` : '可记便的形状、颜色和其他观察';
 
   function openSafetyFromSheet() {
     setIsDetailSheetVisible(false);
     onOpenSafety?.();
   }
 
+  const timeChanged = moment?.date !== manualMoment?.date || moment?.time !== manualMoment?.time;
   useEffect(() => {
-    onDraftChange?.({ bleeding, discomfort, durationSeconds, feeling, signals, stoolColor, stoolShape });
-  }, [bleeding, discomfort, durationSeconds, feeling, onDraftChange, signals, stoolColor, stoolShape]);
+    onDraftChange?.(
+      { bleeding, discomfort, durationSeconds, feeling, outcome, signals, stoolColor, stoolShape },
+      timeChanged,
+    );
+  }, [
+    bleeding,
+    discomfort,
+    durationSeconds,
+    feeling,
+    onDraftChange,
+    outcome,
+    signals,
+    stoolColor,
+    stoolShape,
+    timeChanged,
+  ]);
+  function changeOutcome(next: ToiletOutcome | null) {
+    setOutcome(next);
+    if (next === 'not_passed') {
+      setFeeling(null);
+      setStoolShape(null);
+      setStoolColor(null);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -218,7 +256,7 @@ export function ToiletRecordForm({
   }
 
   function openDurationPicker() {
-    const nextDuration = Math.max(1, durationSeconds);
+    const nextDuration = Math.max(1, durationSeconds ?? 1);
     setDurationPickerMinutes(Math.floor(nextDuration / 60));
     setDurationPickerSeconds(nextDuration % 60);
     setDurationPickerError(null);
@@ -243,8 +281,8 @@ export function ToiletRecordForm({
   async function submit() {
     if (saving.current || addingSignal.current || disabled) return;
     const nextDuration = durationSeconds;
-    if (!nextDuration) {
-      setFormError('时长请填写为大于 0 的分钟和秒数');
+    if (!manualMoment && nextDuration === null) {
+      setFormError('请填写本次计时的时长。');
       return;
     }
 
@@ -252,15 +290,39 @@ export function ToiletRecordForm({
     setIsSaving(true);
     setFormError(null);
     try {
-      await onSubmit({
-        bleeding,
-        discomfort,
-        durationSeconds: nextDuration,
-        feeling,
-        signals,
-        stoolColor,
-        stoolShape,
-      });
+      if (
+        manualMoment &&
+        outcome === null &&
+        feeling === null &&
+        bleeding === null &&
+        discomfort === null &&
+        !signals.length &&
+        !stoolColor &&
+        !stoolShape &&
+        durationSeconds === null
+      ) {
+        throw new Error('请先选择一项观察或填写时长。');
+      }
+      const occurrence: ManualRecordTime | undefined = moment
+        ? {
+            endedAt: !timeChanged && recordedAt ? recordedAt : readObservationTime(moment),
+            localDate: moment.date,
+            timePrecision: moment.time.trim() ? 'minute' : 'day',
+          }
+        : undefined;
+      await onSubmit(
+        {
+          outcome,
+          bleeding,
+          discomfort,
+          durationSeconds: nextDuration,
+          feeling,
+          signals,
+          stoolColor,
+          stoolShape,
+        },
+        occurrence,
+      );
       setDurationSeconds(nextDuration);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : '记录保存失败');
@@ -272,11 +334,20 @@ export function ToiletRecordForm({
 
   return (
     <View style={styles.root} pointerEvents={disabled || isSaving ? 'none' : 'auto'}>
-      <Text style={styles.groupTitle}>本次时长</Text>
+      {moment ? <ObservationMomentFields value={moment} onChange={setMoment} /> : null}
+      <Text style={styles.groupTitle}>本次时长{manualMoment ? '（选填）' : ''}</Text>
       <AppCard muted style={styles.durationCard}>
         <View>
           <Text style={styles.durationValue}>{formatToiletDuration(currentDuration)}</Text>
-          <Text style={styles.durationCaption}>{isDurationManuallyEdited ? '已手动调整' : '已由计时器自动带入'}</Text>
+          <Text style={styles.durationCaption}>
+            {manualMoment
+              ? '按回忆填写，可留空'
+              : isDurationManuallyEdited
+                ? '已手动调整'
+                : recordedAt
+                  ? '这条记录保存的时长'
+                  : '已由计时器自动带入'}
+          </Text>
         </View>
         <Pressable
           accessibilityLabel="修改时长"
@@ -289,22 +360,65 @@ export function ToiletRecordForm({
         </Pressable>
       </AppCard>
 
-      <Text style={styles.groupTitle}>这趟感觉</Text>
-      <View style={styles.feelingGrid}>
-        {feelingOptions.map((option) => (
-          <QuickFeelingChoice
-            description={option.description}
-            icon={option.icon}
-            key={option.feeling}
-            onPress={() => setFeeling(option.feeling)}
-            selected={feeling === option.feeling}
-            title={option.title}
-          />
-        ))}
+      {manualMoment && durationSeconds !== null ? (
+        <AppButton variant="secondary" onPress={() => setDurationSeconds(null)}>
+          清除时长
+        </AppButton>
+      ) : null}
+      <View style={{ gap: 12, marginBottom: 16 }}>
+        {legacyDefaults.length > 0 ? (
+          <Text style={styles.helperText}>
+            旧版记录中，{legacyDefaults.join('，')}。如果记得，可以重新选择。保存修改后，仍未选择的项目会显示为未填写。
+          </Text>
+        ) : null}
+        <OptionalChoiceRow
+          label="这次是否排出（选填）"
+          value={outcome}
+          onChange={changeOutcome}
+          options={[
+            { label: '已排出', value: 'passed' },
+            { label: '未排出', value: 'not_passed' },
+          ]}
+        />
+        <SymptomChoice label="便血或血迹" value={bleeding} onChange={setBleeding} />
+        <SymptomChoice label="疼痛或不适" value={discomfort} onChange={setDiscomfort} />
       </View>
+      {safetyText ? (
+        <SafetyCard
+          buttonLabel="安全与就医说明"
+          onOpenSafety={onOpenSafety}
+          text={safetyText}
+          tone={bleeding ? 'danger' : symptomText ? 'warning' : 'info'}
+        />
+      ) : hasLongToilet ? (
+        <SafetyCard
+          buttonLabel="查看如厕注意事项"
+          onOpenSafety={onOpenSafety}
+          text="这次记录的如厕时长已满 10 分钟。如果暂时排不出来，可以先起身，有便意时再试。排便时避免持续用力。"
+          tone="warning"
+        />
+      ) : null}
+
+      {outcome !== 'not_passed' ? (
+        <>
+          <Text style={styles.groupTitle}>这趟感觉（选填）</Text>
+          <View style={styles.feelingGrid}>
+            {feelingOptions.map((option) => (
+              <QuickFeelingChoice
+                description={option.description}
+                icon={option.icon}
+                key={option.feeling}
+                onPress={() => setFeeling(feeling === option.feeling ? null : option.feeling)}
+                selected={feeling === option.feeling}
+                title={option.title}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
 
       <Pressable
-        accessibilityHint="填写便血、疼痛、便的形状、颜色或其他观察"
+        accessibilityHint="填写便的形状、颜色或其他观察"
         accessibilityLabel="补充记录，可选"
         accessibilityRole="button"
         accessibilityState={{ expanded: isDetailSheetVisible }}
@@ -331,22 +445,6 @@ export function ToiletRecordForm({
         <Text style={[styles.supplementAction, bleeding ? styles.supplementActionDanger : null]}>填写</Text>
       </Pressable>
 
-      {safetyText ? (
-        <SafetyCard
-          buttonLabel="安全与就医说明"
-          onOpenSafety={onOpenSafety}
-          text={safetyText}
-          tone={bleeding ? 'danger' : symptomText ? 'warning' : 'info'}
-        />
-      ) : hasLongToilet ? (
-        <SafetyCard
-          buttonLabel="查看如厕注意事项"
-          onOpenSafety={onOpenSafety}
-          text="这次计时已满 10 分钟。如果暂时排不出来，可以先起身，有便意时再试。排便时避免持续用力。"
-          tone="warning"
-        />
-      ) : null}
-
       {formError ? (
         <Text accessibilityLiveRegion="polite" style={styles.formError}>
           {formError}
@@ -358,7 +456,7 @@ export function ToiletRecordForm({
 
       <DurationPickerSheet
         error={durationPickerError}
-        maxMinutes={Math.max(180, Math.floor(durationSeconds / 60) + 30)}
+        maxMinutes={Math.max(180, Math.floor((durationSeconds ?? 0) / 60) + 30)}
         minutes={durationPickerMinutes}
         onClose={() => setIsDurationPickerVisible(false)}
         onConfirm={confirmDurationPicker}
@@ -384,26 +482,29 @@ export function ToiletRecordForm({
         title="补充记录"
         visible={isDetailSheetVisible}
       >
-        <Text style={styles.sheetSectionTitle}>排便详情（可选）</Text>
-        <AppCard style={styles.detailCard}>
-          <OptionalChoiceRow
-            label="形状"
-            onChange={setStoolShape}
-            options={toiletStoolShapeOptions}
-            value={stoolShape}
-          />
-          <Text style={styles.signalCaption}>
-            按外观粗略记录即可。干硬的小颗粒可选偏硬，柔软的条状便可选成形，糊状或水样便可选偏稀。
-          </Text>
-          <View style={styles.detailDivider} />
-          <OptionalChoiceRow
-            label="颜色"
-            onChange={setStoolColor}
-            options={toiletStoolColorOptions}
-            value={stoolColor}
-          />
-        </AppCard>
-
+        {outcome !== 'not_passed' ? (
+          <>
+            <Text style={styles.sheetSectionTitle}>排便详情（可选）</Text>
+            <AppCard style={styles.detailCard}>
+              <OptionalChoiceRow
+                label="形状"
+                onChange={setStoolShape}
+                options={toiletStoolShapeOptions}
+                value={stoolShape}
+              />
+              <Text style={styles.signalCaption}>
+                按外观粗略记录即可。干硬的小颗粒可选偏硬，柔软的条状便可选成形，糊状或水样便可选偏稀。
+              </Text>
+              <View style={styles.detailDivider} />
+              <OptionalChoiceRow
+                label="颜色"
+                onChange={setStoolColor}
+                options={toiletStoolColorOptions}
+                value={stoolColor}
+              />
+            </AppCard>
+          </>
+        ) : null}
         {stoolColor === 'attention' && !symptomText ? (
           <SafetyCard
             buttonLabel="查看安全说明"
@@ -499,22 +600,6 @@ export function ToiletRecordForm({
             ))}
           </View>
         ) : null}
-
-        <Text style={styles.sheetSectionTitle}>需要优先留意</Text>
-        <View style={styles.priorityGrid}>
-          <PrioritySignalChoice
-            description="可记录腹部或肛门周围的疼痛、不适。"
-            onPress={() => setDiscomfort((current) => !current)}
-            selected={discomfort}
-            title="疼痛或不适"
-          />
-          <PrioritySignalChoice
-            description="包括纸上、便中或马桶里看到的血。"
-            onPress={() => setBleeding((current) => !current)}
-            selected={bleeding}
-            title="便血或血迹"
-          />
-        </View>
 
         {symptomText && safetyText ? (
           <SafetyCard

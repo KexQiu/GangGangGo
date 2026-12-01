@@ -2,6 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultTrainingPreferences } from '@xiaotidu/contracts';
 import { authSessionContext } from '../../../api/sessionContext';
 import { buildWatchTodayState } from '../watchStateBuilder';
+const habits = vi.hoisted(() => ({
+  hasHydrated: true,
+  checkIns: [],
+  row: null as null | { updatedAt: string; bowel: string },
+}));
 const state = vi.hoisted(() => ({ preferences: null as unknown, hasHydrated: true, completed: 0 }));
 vi.mock('../../training/trainingPreferencesStore', () => ({ useTrainingPreferencesStore: { getState: () => state } }));
 vi.mock('../../account/authStore', () => ({ useAuthStore: { getState: () => ({ accessToken: 'A' }) } }));
@@ -11,8 +16,8 @@ vi.mock('../../account/accountQueryService', () => ({
   getCachedEntitlements: () => ({}),
 }));
 vi.mock('../../habits/habitStore', () => ({
-  getHabitCheckInForDate: () => null,
-  useHabitStore: { getState: () => ({ checkIns: [] }) },
+  getHabitCheckInForDate: () => habits.row,
+  useHabitStore: { getState: () => habits },
 }));
 vi.mock('../../training/trainingStore', () => ({
   getTodayCompletedTrainingCount: () => state.completed,
@@ -30,6 +35,8 @@ vi.mock('../watchStateRevision', () => ({ nextWatchStateRevision: () => 1 }));
 beforeEach(() => {
   state.preferences = createDefaultTrainingPreferences();
   state.hasHydrated = true;
+  habits.hasHydrated = true;
+  habits.row = null;
   state.completed = 1;
   authSessionContext.activate({
     generation: authSessionContext.beginTransition(),
@@ -60,4 +67,22 @@ it('keeps Watch actions unavailable until the current profile configuration is l
   expect(buildWatchTodayState().canUseActions).toBe(false);
   state.hasHydrated = true;
   expect(buildWatchTodayState().canUseActions).toBe(true);
+});
+
+it('sends a revision only for loaded editable habits and keeps specific tiers off the Watch snapshot', () => {
+  expect(buildWatchTodayState().habits.recordVersion).toBe('empty');
+  habits.row = { bowel: 'not_today', updatedAt: '2026-12-01T01:23:45.678Z' };
+  expect(buildWatchTodayState().habits).toEqual({
+    bowelDone: true,
+    waterDone: false,
+    fiberDone: false,
+    movementDone: false,
+    completion: 1,
+    recordVersion: habits.row.updatedAt,
+  });
+  habits.hasHydrated = false;
+  expect(buildWatchTodayState().habits.recordVersion).toBeUndefined();
+  habits.hasHydrated = true;
+  state.hasHydrated = false;
+  expect(buildWatchTodayState().habits.recordVersion).toBeUndefined();
 });

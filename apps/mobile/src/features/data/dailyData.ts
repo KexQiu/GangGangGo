@@ -1,9 +1,8 @@
-import type { DailyActivitySummary } from '@xiaotidu/contracts';
+import { buildDailyActivitySummary, toDailyHabitLevel, type DailyActivitySummary } from '@xiaotidu/contracts';
 
 import { initializeDatabase } from '../../storage/db';
 import { buildLocalDateRange } from '../../storage/dateRange';
 import { getActiveLocalProfileId } from '../../storage/localDataProfile';
-import type { HabitLevel } from '../habits/habitTypes';
 import type { ToiletSession } from '../toilet/toiletTypes';
 import type { TrainingSession } from '../training/trainingTypes';
 
@@ -55,7 +54,16 @@ export async function rebuildDailySummary(
       { $date: date, $profileId: profileId },
     ),
   ]);
-  const summary = buildSummary(date, trainingRows, habit, toiletRows);
+  const summary = buildDailyActivitySummary(
+    date,
+    trainingRows.map((row) => ({
+      completedRepetitions: row.completed_repetitions,
+      durationSeconds: row.duration_seconds,
+      isCompleted: Boolean(row.is_completed),
+    })),
+    habit,
+    toiletRows.map(rowToToiletSession),
+  );
   await db.runAsync(
     `
       INSERT INTO daily_activity_summaries (
@@ -194,61 +202,7 @@ export async function purgeExpiredLocalHealthData(now = new Date()) {
 }
 
 export function emptyDailySummary(date: string): DailyActivitySummary {
-  return {
-    date,
-    habit: { bowel: null, completionCount: 0, fiber: null, movement: null, water: null },
-    toilet: {
-      attentionCount: 0,
-      colorCounts: {},
-      feelingCounts: {},
-      longSessionCount: 0,
-      maxDurationSeconds: 0,
-      medianDurationSeconds: 0,
-      sessionCount: 0,
-      shapeCounts: {},
-      signalCounts: {},
-      totalDurationSeconds: 0,
-    },
-    training: { completedRepetitions: 0, completedSessionCount: 0, sessionCount: 0, totalDurationSeconds: 0 },
-  };
-}
-
-function buildSummary(date: string, training: TrainingRow[], habit: HabitRow | null, toilets: ToiletRow[]) {
-  const durations = toilets.map((row) => row.duration_seconds).sort((left, right) => left - right);
-  return {
-    date,
-    habit: {
-      bowel: habit?.bowel === 'not_today' ? 'not_today' : toHabitLevel(habit?.bowel),
-      completionCount: [habit?.water, habit?.fiber, habit?.movement, habit?.bowel].filter(Boolean).length,
-      fiber: toHabitLevel(habit?.fiber),
-      movement: toHabitLevel(habit?.movement),
-      water: toHabitLevel(habit?.water),
-    },
-    toilet: {
-      attentionCount: toilets.filter(
-        (row) =>
-          Boolean(row.bleeding) ||
-          Boolean(row.discomfort) ||
-          row.stool_color === 'attention' ||
-          parseSignals(row.signals_json).length > 0,
-      ).length,
-      colorCounts: countValues(toilets.map((row) => row.stool_color)),
-      feelingCounts: countValues(toilets.map((row) => row.feeling)),
-      longSessionCount: toilets.filter((row) => row.duration_seconds >= 10 * 60).length,
-      maxDurationSeconds: durations.at(-1) ?? 0,
-      medianDurationSeconds: median(durations),
-      sessionCount: toilets.length,
-      shapeCounts: countValues(toilets.map((row) => row.stool_shape)),
-      signalCounts: countValues(toilets.flatMap((row) => parseSignals(row.signals_json).map((signal) => signal.label))),
-      totalDurationSeconds: durations.reduce((total, duration) => total + duration, 0),
-    },
-    training: {
-      completedRepetitions: training.reduce((total, row) => total + row.completed_repetitions, 0),
-      sessionCount: training.length,
-      completedSessionCount: training.filter((row) => Boolean(row.is_completed)).length,
-      totalDurationSeconds: training.reduce((total, row) => total + row.duration_seconds, 0),
-    },
-  } satisfies DailyActivitySummary;
+  return buildDailyActivitySummary(date);
 }
 
 function summaryParameters(profileId: string, summary: DailyActivitySummary) {
@@ -292,12 +246,16 @@ type TrainingRow = {
 };
 type HabitRow = { bowel: string | null; fiber: string | null; movement: string | null; water: string | null };
 type ToiletRow = {
-  bleeding: number;
-  discomfort: number;
-  duration_seconds: number;
+  bleeding: number | null;
+  discomfort: number | null;
+  duration_seconds: number | null;
   ended_at: string;
+  source: ToiletSession['source'] | null;
+  time_precision: ToiletSession['timePrecision'];
+  outcome: ToiletSession['outcome'];
   feeling: ToiletSession['feeling'];
   id: string;
+  local_date: string;
   signals_json: string | null;
   started_at: string;
   stool_color: ToiletSession['stoolColor'];
@@ -314,12 +272,12 @@ type DailySummaryRow = {
   toilet_color_counts_json: string;
   toilet_feeling_counts_json: string;
   toilet_long_session_count: number;
-  toilet_max_duration_seconds: number;
-  toilet_median_duration_seconds: number;
+  toilet_max_duration_seconds: number | null;
+  toilet_median_duration_seconds: number | null;
   toilet_session_count: number;
   toilet_shape_counts_json: string;
   toilet_signal_counts_json: string;
-  toilet_total_duration_seconds: number;
+  toilet_total_duration_seconds: number | null;
   training_session_count: number;
   training_completed_count: number;
   training_completed_repetitions: number;
@@ -330,11 +288,11 @@ function rowToSummary(row: DailySummaryRow): DailyActivitySummary {
   return {
     date: row.date,
     habit: {
-      bowel: row.habit_bowel === 'not_today' ? 'not_today' : toHabitLevel(row.habit_bowel),
+      bowel: row.habit_bowel === 'not_today' ? 'not_today' : toDailyHabitLevel(row.habit_bowel),
       completionCount: row.habit_completion_count,
-      fiber: toHabitLevel(row.habit_fiber),
-      movement: toHabitLevel(row.habit_movement),
-      water: toHabitLevel(row.habit_water),
+      fiber: toDailyHabitLevel(row.habit_fiber),
+      movement: toDailyHabitLevel(row.habit_movement),
+      water: toDailyHabitLevel(row.habit_water),
     },
     toilet: {
       attentionCount: row.toilet_attention_count,
@@ -374,11 +332,15 @@ function rowToTrainingSession(row: TrainingRow): TrainingSession {
 
 function rowToToiletSession(row: ToiletRow): ToiletSession {
   return {
-    bleeding: Boolean(row.bleeding),
-    discomfort: Boolean(row.discomfort),
+    bleeding: row.bleeding === null ? null : Boolean(row.bleeding),
+    discomfort: row.discomfort === null ? null : Boolean(row.discomfort),
     durationSeconds: row.duration_seconds,
     endedAt: row.ended_at,
     feeling: row.feeling,
+    outcome: row.outcome ?? null,
+    source: row.source ?? undefined,
+    timePrecision: row.time_precision ?? 'minute',
+    localDate: row.local_date,
     id: row.id,
     signals: parseSignals(row.signals_json),
     startedAt: row.started_at,
@@ -400,21 +362,6 @@ function parseCountMap(value: string): CountMap {
   } catch {
     return {};
   }
-}
-function countValues(values: Array<string | null | undefined>) {
-  const result: CountMap = {};
-  for (const value of values) if (value) result[value] = (result[value] ?? 0) + 1;
-  return result;
-}
-function median(values: number[]) {
-  if (values.length === 0) return 0;
-  const middle = Math.floor(values.length / 2);
-  return values.length % 2 === 0
-    ? Math.round(((values[middle - 1] ?? 0) + (values[middle] ?? 0)) / 2)
-    : (values[middle] ?? 0);
-}
-function toHabitLevel(value: string | null | undefined): HabitLevel | null {
-  return value === 'good' || value === 'low' || value === 'medium' ? value : null;
 }
 function formatLocalDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;

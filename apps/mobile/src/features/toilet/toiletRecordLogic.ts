@@ -22,6 +22,19 @@ export const MAX_TOILET_SIGNALS_PER_SESSION = 5;
 export const MAX_TOILET_SIGNAL_LABEL_LENGTH = 12;
 const abdominalPainSignalId = 'builtin-abdominal-pain';
 
+export function emptyToiletRecordDraft(durationSeconds: number | null): ToiletRecordDraft {
+  return {
+    durationSeconds,
+    outcome: null,
+    feeling: null,
+    bleeding: null,
+    discomfort: null,
+    stoolShape: null,
+    stoolColor: null,
+    signals: [],
+  };
+}
+
 export const toiletStoolShapeOptions: Array<{ label: string; value: ToiletStoolShape }> = [
   { label: '偏硬', value: 'hard' },
   { label: '成形', value: 'formed' },
@@ -73,10 +86,27 @@ export function createToiletRecordDraft(session: ToiletSession): ToiletRecordDra
     discomfort: session.discomfort,
     durationSeconds: session.durationSeconds,
     feeling: session.feeling,
+    outcome: session.outcome ?? null,
     signals: normalizeToiletSignals(session.signals),
     stoolColor: session.stoolColor ?? null,
     stoolShape: session.stoolShape ?? null,
   };
+}
+
+export function getEditableToiletRecordDraft(session: ToiletSession): ToiletRecordDraft {
+  const draft = createToiletRecordDraft(session);
+  if (session.source) return draft;
+  return {
+    ...draft,
+    feeling: draft.feeling === 'normal' ? null : draft.feeling,
+    bleeding: draft.bleeding || null,
+    discomfort: draft.discomfort || null,
+  };
+}
+
+export function applyToiletRecordEdits(original: ToiletSession, values: ToiletRecordDraft): ToiletSession {
+  if (sameToiletRecordFields(getEditableToiletRecordDraft(original), values)) return original;
+  return { ...original, ...values, source: original.source ?? 'timer' };
 }
 
 export function sameToiletRecordFields(left: ToiletRecordDraft, right: ToiletRecordDraft): boolean {
@@ -85,6 +115,7 @@ export function sameToiletRecordFields(left: ToiletRecordDraft, right: ToiletRec
   return (
     left.durationSeconds === right.durationSeconds &&
     left.feeling === right.feeling &&
+    (left.outcome ?? null) === (right.outcome ?? null) &&
     left.discomfort === right.discomfort &&
     left.bleeding === right.bleeding &&
     (left.stoolColor ?? null) === (right.stoolColor ?? null) &&

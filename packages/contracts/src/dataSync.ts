@@ -64,18 +64,35 @@ export type HabitCheckInSyncPayload = z.infer<typeof habitCheckInSyncPayloadSche
 
 export const toiletSessionSyncPayloadSchema = z
   .object({
-    bleeding: z.boolean(),
-    discomfort: z.boolean(),
-    durationSeconds: z.number().int().min(0),
+    bleeding: z.boolean().nullable(),
+    discomfort: z.boolean().nullable(),
+    durationSeconds: z.number().int().min(0).nullable(),
     endedAt: isoDateTimeSchema,
-    feeling: toiletFeelingSchema,
+    feeling: toiletFeelingSchema.nullable(),
+    outcome: z.enum(['passed', 'not_passed']).nullable().optional(),
+    source: z.enum(['timer', 'manual']).optional(),
+    timePrecision: z.enum(['day', 'minute']).optional(),
     localDate: isoDateSchema,
     signals: z.array(toiletSignalSchema).max(5),
     startedAt: isoDateTimeSchema,
     stoolColor: toiletStoolColorSchema.nullable(),
     stoolShape: toiletStoolShapeSchema.nullable(),
   })
-  .strict();
+  .strict()
+  .superRefine((visit, context) => {
+    if (visit.source !== 'manual' && (visit.durationSeconds === null || visit.timePrecision === 'day')) {
+      context.addIssue({ code: 'custom', message: 'A timer requires its measured duration and time.' });
+    }
+    if (
+      visit.outcome === 'not_passed' &&
+      (visit.feeling !== null || visit.stoolShape !== null || visit.stoolColor !== null)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'An unsuccessful attempt cannot include stool or passage characteristics.',
+      });
+    }
+  });
 export type ToiletSessionSyncPayload = z.infer<typeof toiletSessionSyncPayloadSchema>;
 
 export const toiletSignalPresetSyncPayloadSchema = z
@@ -182,12 +199,12 @@ export const dailyActivitySummarySchema = z
         colorCounts: countMapSchema,
         feelingCounts: countMapSchema,
         longSessionCount: z.number().int().min(0),
-        maxDurationSeconds: z.number().int().min(0).default(0),
-        medianDurationSeconds: z.number().int().min(0),
+        maxDurationSeconds: z.number().int().min(0).nullable().default(null),
+        medianDurationSeconds: z.number().int().min(0).nullable(),
         sessionCount: z.number().int().min(0),
         shapeCounts: countMapSchema,
         signalCounts: countMapSchema,
-        totalDurationSeconds: z.number().int().min(0),
+        totalDurationSeconds: z.number().int().min(0).nullable(),
       })
       .strict(),
     training: z

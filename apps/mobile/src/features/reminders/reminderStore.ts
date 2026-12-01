@@ -4,6 +4,7 @@ import { getReminderSettings, upsertReminderSettings } from '../../storage/repos
 import { defaultReminderSettings, normalizeReminderSettings } from './reminderLogic';
 import {
   cancelReminderNotifications,
+  confirmTrainingRemindersPaused,
   getReminderPermissionState,
   requestReminderPermission,
   syncReminderNotifications,
@@ -19,6 +20,7 @@ type ReminderState = ReminderSchedule & {
   isHydrating: boolean;
   isSyncing: boolean;
   permissionStatus: NotificationPermissionState;
+  trainingPauseConfirmed: boolean;
   requestPermissionAndSync: () => Promise<void>;
   settings: ReminderSettings;
   syncSchedule: () => Promise<void>;
@@ -49,6 +51,7 @@ export const useReminderStore = create<ReminderState>((set, get) => {
   }
 
   async function sync(askPermission = false) {
+    set({ trainingPauseConfirmed: false });
     let permission = await getReminderPermissionState();
     if (askPermission && (permission === 'unknown' || permission === 'denied')) {
       permission = await requestReminderPermission();
@@ -57,9 +60,13 @@ export const useReminderStore = create<ReminderState>((set, get) => {
     if (permission !== 'granted') {
       await cancelReminderNotifications();
       set(emptySchedule);
-      return;
+    } else {
+      set(await syncReminderNotifications(get().settings));
     }
-    set(await syncReminderNotifications(get().settings));
+    if (!get().settings.kegelEnabled) {
+      await confirmTrainingRemindersPaused();
+      set({ trainingPauseConfirmed: true });
+    }
   }
 
   async function loadSettings() {
@@ -79,6 +86,7 @@ export const useReminderStore = create<ReminderState>((set, get) => {
     isHydrating: false,
     isSyncing: false,
     permissionStatus: 'unknown',
+    trainingPauseConfirmed: false,
     retrySave: null,
     settings: defaultReminderSettings,
     hydrate: () =>

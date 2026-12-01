@@ -17,11 +17,15 @@ import { normalizePageSize, type Page } from '../pagination';
 import { toiletSessionPageSql } from './pageQueries';
 
 type ToiletSessionRow = {
-  bleeding: number;
-  discomfort: number;
-  duration_seconds: number;
+  bleeding: number | null;
+  discomfort: number | null;
+  duration_seconds: number | null;
   ended_at: string;
-  feeling: string;
+  feeling: string | null;
+  source: ToiletSession['source'] | null;
+  time_precision: ToiletSession['timePrecision'];
+  local_date: string | null;
+  outcome: ToiletSession['outcome'];
   id: string;
   signals_json: string | null;
   started_at: string;
@@ -84,7 +88,8 @@ export async function insertToiletSessionRow(
   profileId: string,
   session: ToiletSession,
 ) {
-  const localDate = getLocalDateKey(new Date(session.endedAt));
+  const localDate =
+    session.source === 'manual' && session.localDate ? session.localDate : getLocalDateKey(new Date(session.endedAt));
   const updatedAt = new Date().toISOString();
 
   await db.runAsync(
@@ -95,6 +100,9 @@ export async function insertToiletSessionRow(
         ended_at,
         duration_seconds,
         feeling,
+        outcome,
+        source,
+        time_precision,
         discomfort,
         bleeding,
         stool_shape,
@@ -109,6 +117,9 @@ export async function insertToiletSessionRow(
         $endedAt,
         $durationSeconds,
         $feeling,
+        $outcome,
+        $source,
+        $timePrecision,
         $discomfort,
         $bleeding,
         $stoolShape,
@@ -120,16 +131,19 @@ export async function insertToiletSessionRow(
       );
     `,
     {
-      $bleeding: session.bleeding ? 1 : 0,
-      $discomfort: session.discomfort ? 1 : 0,
+      $bleeding: session.bleeding === null ? null : Number(session.bleeding),
+      $discomfort: session.discomfort === null ? null : Number(session.discomfort),
       $durationSeconds: session.durationSeconds,
       $endedAt: session.endedAt,
       $feeling: session.feeling,
+      $outcome: session.outcome ?? null,
       $id: session.id,
       $localDate: localDate,
       $profileId: profileId,
       $signalsJson: JSON.stringify(normalizeToiletSignals(session.signals)),
       $startedAt: session.startedAt,
+      $timePrecision: session.timePrecision ?? 'minute',
+      $source: session.source ?? null,
       $stoolColor: session.stoolColor ?? null,
       $stoolShape: session.stoolShape ?? null,
       $updatedAt: updatedAt,
@@ -155,13 +169,28 @@ export async function updateToiletSession(
   await commitLocalMutation(options, async (db, profileId) => {
     const existing = await readSessionRow(db, profileId, session.id, options.original);
     if (!existing) throw new Error('这条记录已经不在了。');
-    const localDate = existing.local_date ?? getLocalDateKey(new Date(existing.ended_at));
+    const previousDate = existing.local_date ?? getLocalDateKey(new Date(existing.ended_at));
+    const source = existing.source ?? (session.source === 'timer' ? 'timer' : undefined);
+    const endedAt = source === 'manual' ? session.endedAt : existing.ended_at;
+    const startedAt = source === 'manual' ? endedAt : existing.started_at;
+    const localDate =
+      source === 'manual' && session.localDate
+        ? session.localDate
+        : endedAt === existing.ended_at
+          ? previousDate
+          : getLocalDateKey(new Date(endedAt));
+    const timePrecision = source === 'manual' ? (session.timePrecision ?? 'minute') : 'minute';
     const result = await db.runAsync(
       `
       UPDATE toilet_sessions
       SET
+        started_at = $startedAt,
+        ended_at = $endedAt,
         duration_seconds = $durationSeconds,
         feeling = $feeling,
+        outcome = $outcome,
+        source = $source,
+        time_precision = $timePrecision,
         discomfort = $discomfort,
         bleeding = $bleeding,
         stool_shape = $stoolShape,
@@ -172,10 +201,15 @@ export async function updateToiletSession(
       WHERE id = $id AND profile_id = $profileId AND deleted_at IS NULL;
     `,
       {
-        $bleeding: session.bleeding ? 1 : 0,
-        $discomfort: session.discomfort ? 1 : 0,
+        $bleeding: session.bleeding === null ? null : Number(session.bleeding),
+        $discomfort: session.discomfort === null ? null : Number(session.discomfort),
+        $startedAt: startedAt,
+        $endedAt: endedAt,
+        $timePrecision: timePrecision,
+        $source: source ?? null,
         $durationSeconds: session.durationSeconds,
         $feeling: session.feeling,
+        $outcome: session.outcome ?? null,
         $id: session.id,
         $localDate: localDate,
         $profileId: profileId,
@@ -191,12 +225,13 @@ export async function updateToiletSession(
         entityId: session.id,
         entityType: 'toilet_session',
         operation: 'upsert',
-        payload: toSyncPayload({ ...session, startedAt: existing.started_at, endedAt: existing.ended_at }, localDate),
+        payload: toSyncPayload({ ...session, source, timePrecision, startedAt, endedAt }, localDate),
       },
       db,
       profileId,
     );
-    await rebuildDailySummary(localDate, db, profileId);
+    await rebuildDailySummary(previousDate, db, profileId);
+    if (previousDate !== localDate) await rebuildDailySummary(localDate, db, profileId);
   });
 }
 
@@ -232,7 +267,7 @@ async function readSessionRow(
   id: string,
   original?: ToiletSession,
 ) {
-  const row = await db.getFirstAsync<ToiletSessionRow & { local_date: string | null }>(
+  const row = await db.getFirstAsync<ToiletSessionRow>(
     `
       SELECT
         id,
@@ -241,6 +276,9 @@ async function readSessionRow(
         ended_at,
         duration_seconds,
         feeling,
+        outcome,
+        source,
+        time_precision,
         discomfort,
         bleeding,
         stool_shape,
@@ -259,6 +297,9 @@ async function readSessionRow(
       current.id !== original.id ||
       current.startedAt !== original.startedAt ||
       current.endedAt !== original.endedAt ||
+      current.source !== original.source ||
+      (current.timePrecision ?? 'minute') !== (original.timePrecision ?? 'minute') ||
+      (original.localDate !== undefined && current.localDate !== original.localDate) ||
       !sameToiletRecordFields(current, original)
     )
       throw new ToiletRecordChangedError();
@@ -386,16 +427,20 @@ export async function listToiletSessionsPage(
 }
 
 function rowToToiletSession(row: ToiletSessionRow): ToiletSession | null {
-  if (!toiletFeelings.has(row.feeling as ToiletFeeling)) {
+  if (row.feeling !== null && !toiletFeelings.has(row.feeling as ToiletFeeling)) {
     return null;
   }
 
   return {
-    bleeding: Boolean(row.bleeding),
-    discomfort: Boolean(row.discomfort),
+    bleeding: row.bleeding === null ? null : Boolean(row.bleeding),
+    discomfort: row.discomfort === null ? null : Boolean(row.discomfort),
     durationSeconds: row.duration_seconds,
     endedAt: row.ended_at,
-    feeling: row.feeling as ToiletFeeling,
+    feeling: row.feeling as ToiletFeeling | null,
+    outcome: row.outcome ?? null,
+    source: row.source ?? undefined,
+    timePrecision: row.time_precision ?? 'minute',
+    localDate: row.local_date ?? undefined,
     id: row.id,
     signals: parseToiletSignals(row.signals_json),
     startedAt: row.started_at,
@@ -434,6 +479,9 @@ function toSyncPayload(session: ToiletSession, localDate: string) {
     durationSeconds: session.durationSeconds,
     endedAt: session.endedAt,
     feeling: session.feeling,
+    outcome: session.outcome ?? null,
+    source: session.source,
+    timePrecision: session.timePrecision ?? 'minute',
     localDate,
     signals: normalizeToiletSignals(session.signals),
     startedAt: session.startedAt,

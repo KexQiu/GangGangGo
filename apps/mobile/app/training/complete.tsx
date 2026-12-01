@@ -24,6 +24,17 @@ export default function TrainingCompleteScreen() {
   const [error, setError] = useState<string | null>(null);
   const reminder = useReminderStore();
   const hadDiscomfort = session?.feedback === 'reported' || session?.endReason === 'discomfort';
+  const pauseConfirmed = !reminder.settings.kegelEnabled && reminder.trainingPauseConfirmed;
+  let pauseLabel = '暂停训练提醒';
+  if (!reminder.hasHydrated) pauseLabel = reminder.error ? '重新读取提醒设置' : '正在读取提醒设置…';
+  else if (reminder.isSyncing) pauseLabel = '正在确认系统提醒…';
+  else if (pauseConfirmed) pauseLabel = '训练提醒已关闭';
+  else if (!reminder.settings.kegelEnabled) pauseLabel = '暂停未确认，重试';
+  function pauseReminders() {
+    if (!reminder.hasHydrated) void reminder.hydrate();
+    else if (reminder.settings.kegelEnabled) void reminder.updateSettings({ kegelEnabled: false });
+    else void reminder.syncSchedule();
+  }
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
   useEffect(() => {
@@ -88,16 +99,8 @@ export default function TrainingCompleteScreen() {
           <AppCard style={styles.safetyCard}>
             <Text style={styles.safetyText}>{trainingDiscomfortGuidance}</Text>
           </AppCard>
-          <AppButton
-            disabled={reminder.isSyncing || !reminder.settings.kegelEnabled}
-            variant="warning"
-            onPress={() => void reminder.updateSettings({ kegelEnabled: false })}
-          >
-            {!reminder.hasHydrated
-              ? '正在读取提醒设置…'
-              : reminder.settings.kegelEnabled
-                ? '暂停训练提醒'
-                : '训练提醒已关闭'}
+          <AppButton disabled={reminder.isSyncing || pauseConfirmed} variant="warning" onPress={pauseReminders}>
+            {pauseLabel}
           </AppButton>
         </>
       )}

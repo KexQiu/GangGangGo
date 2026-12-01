@@ -13,6 +13,7 @@
   "date": "2026-07-11",
   "generatedAt": "2026-07-11T06:30:00.000Z",
   "habits": {
+    "recordVersion": "2026-07-11T06:00:00.000Z",
     "bowelDone": true,
     "completion": 3,
     "fiberDone": true,

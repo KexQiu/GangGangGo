@@ -1,17 +1,14 @@
-import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { ChevronRight, Droplets, Footprints, Leaf, ListChecks } from 'lucide-react-native';
-import { type ComponentType, useRef, useState } from 'react';
+import { type ComponentType } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { SquatIcon } from '../../components/icons/SquatIcon';
 import type { AppIconProps } from '../../components/icons/iconTypes';
-import { showToast } from '../../components/toast/AppToast';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AnimatedCheckBadge } from '../../components/feedback/AnimatedCheckBadge';
 import { PressableScale } from '../../components/feedback/PressableScale';
-import { SuccessBurst } from '../../components/feedback/SuccessBurst';
 import { routes } from '../../navigation/routes';
 import { useAppTheme } from '../../theme/themeProvider';
 import { useAuthStore } from '../account/authStore';
@@ -22,10 +19,8 @@ import {
   calculateRecentHabitStats,
   createEmptyHabitCheckIn,
   getHabitPositiveFeedback,
-  getLocalDateKey,
 } from './habitLogic';
-import { getQuickHabitAction } from './habitPresentation';
-import { getHabitLevelStandard, habitStandards } from './habitStandards';
+import { getHabitLevelStandard } from './habitStandards';
 import { getHabitCheckInForDate, useHabitStore } from './habitStore';
 import { type HabitKey, type HabitRecordLevel } from './habitTypes';
 
@@ -68,9 +63,7 @@ export function HabitQuickCheckInCard({
   today,
 }: HabitQuickCheckInCardProps) {
   const router = useRouter();
-  const clearHabitLevel = useHabitStore((state) => state.clearHabitLevel);
   const checkIns = useHabitStore((state) => state.checkIns);
-  const setHabitLevel = useHabitStore((state) => state.setHabitLevel);
   const ready = useHabitStore((state) => state.hasHydrated);
   const authReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
   const todayCheckIn = getHabitCheckInForDate(checkIns, today) ?? createEmptyHabitCheckIn(today);
@@ -80,49 +73,10 @@ export function HabitQuickCheckInCard({
   const { colors } = useAppTheme();
   const { width, fontScale } = useWindowDimensions();
   const styles = createStyles(colors, compact);
-  const [burstKey, setBurstKey] = useState(0);
-  const savingKeys = useRef(new Set<HabitKey>());
-
   if (!ready || !authReady) return <HabitLoadingCard />;
-
-  async function handleQuickAction(key: HabitKey) {
-    if (savingKeys.current.has(key)) return;
-    savingKeys.current.add(key);
-    try {
-      const date = getLocalDateKey();
-      const activeLevel = getHabitCheckInForDate(useHabitStore.getState().checkIns, date)?.[key] ?? null;
-
-      const action = getQuickHabitAction(key, activeLevel);
-      if (action === 'edit') {
-        router.push({ pathname: routes.habits, params: { item: key } });
-        return;
-      }
-
-      if (action === 'clear') {
-        void Haptics.selectionAsync().catch(() => undefined);
-        await clearHabitLevel(date, key);
-        return;
-      }
-
-      void Haptics.selectionAsync().catch(() => undefined);
-      const result = await setHabitLevel(date, key, 'good');
-      if (result.status === 'saved' && calculateHabitCompletion(result.value) === 4) {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-        setBurstKey((current) => current + 1);
-      }
-    } catch {
-      showToast('这一项没能记上，请再试一次。', { type: 'error' });
-    } finally {
-      savingKeys.current.delete(key);
-    }
-  }
 
   return (
     <AppCard style={styles.card}>
-      <View style={styles.burstAnchor}>
-        <SuccessBurst playKey={burstKey} size={118} />
-      </View>
-
       <View style={styles.header}>
         <View style={styles.headerIcon}>
           <ListChecks color={colors.primaryPressed} size={23} strokeWidth={2.4} />
@@ -152,25 +106,17 @@ export function HabitQuickCheckInCard({
         {quickHabitItems.map((item) => {
           const Icon = item.icon;
           const activeLevel = todayCheckIn[item.key];
-          const action = getQuickHabitAction(item.key, activeLevel);
           const recorded = Boolean(activeLevel);
           const stateTone = getHabitLevelTone(colors, activeLevel);
           const stateLabel = activeLevel ? getHabitLevelStandard(item.key, activeLevel).label : '未记录';
-          const targetLabel = habitStandards[item.key].quickTargetLabel;
 
           return (
             <PressableScale
-              accessibilityHint={
-                action === 'edit'
-                  ? '打开详情，按实际情况修改或清除记录。'
-                  : action === 'clear'
-                    ? '再点一下会撤销这一项。'
-                    : `点一下记为${targetLabel}，其他分档可在详情中填写。`
-              }
+              accessibilityHint={recorded ? '查看、修改或清除这条记录。' : '打开分档选项，按实际情况填写。'}
               accessibilityLabel={`${item.title}，${recorded ? `已记录，${stateLabel}` : stateLabel}`}
               accessibilityState={{ selected: recorded }}
               key={item.key}
-              onPress={() => void handleQuickAction(item.key)}
+              onPress={() => router.push({ pathname: routes.habits, params: { item: item.key } })}
               style={[
                 styles.quickButton,
                 width / fontScale < 330 && { flexBasis: '100%' },
@@ -187,15 +133,7 @@ export function HabitQuickCheckInCard({
               <View style={styles.quickCopy}>
                 <Text style={styles.quickTitle}>{item.title}</Text>
                 <Text style={[styles.quickState, { color: stateTone.textColor }]}>{stateLabel}</Text>
-                <Text style={styles.quickHint}>
-                  {action === 'edit'
-                    ? recorded
-                      ? '修改记录'
-                      : '按实际填写'
-                    : action === 'clear'
-                      ? '撤销记录'
-                      : `记为${targetLabel}`}
-                </Text>
+                <Text style={styles.quickHint}>{recorded ? '查看或修改' : '选择分档'}</Text>
               </View>
             </PressableScale>
           );
@@ -237,16 +175,6 @@ function createStyles(colors: ThemeColors, compact: boolean) {
     card: {
       overflow: 'hidden',
       padding: compact ? 16 : 18,
-    },
-    burstAnchor: {
-      alignItems: 'center',
-      height: 0,
-      justifyContent: 'center',
-      left: 0,
-      position: 'absolute',
-      right: 0,
-      top: 80,
-      zIndex: 2,
     },
     header: {
       alignItems: 'center',

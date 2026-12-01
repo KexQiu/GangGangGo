@@ -59,6 +59,45 @@ it('pauses immediately when a training screen starts in the background', () => {
   expect(clock.paused).toBe(true);
   stop();
 });
+it('issues one relaxation cue if a prompted contraction stalls in the foreground, and stays quiet in background', () => {
+  let now = 0;
+  const clock = new TrainingClock(
+    'quick',
+    null,
+    () => {},
+    () => now,
+  );
+  const release = vi.fn();
+  clock.confirmPrompt();
+  const stop = startTrainingClockLifecycle(clock, vi.fn(), release);
+  now = 3000;
+  vi.advanceTimersByTime(1000);
+  expect(clock.phase).toBe('contract');
+  clock.confirmPrompt();
+  stop.refresh();
+  now += 1300;
+  vi.advanceTimersByTime(1000);
+  expect(release).toHaveBeenCalledOnce();
+  expect(clock.paused).toBe(true);
+  expect(clock.completedRepetitions).toBe(0);
+  stop.refresh();
+  vi.advanceTimersByTime(60_000);
+  expect(release).toHaveBeenCalledOnce();
+  clock.resume();
+  clock.confirmPrompt();
+  stop.refresh();
+  now += 1000;
+  vi.advanceTimersByTime(1000);
+  expect(clock.phase).toBe('contract');
+  clock.confirmPrompt();
+  stop.refresh();
+  native.app.currentState = 'background';
+  now += 1300;
+  vi.advanceTimersByTime(1000);
+  expect(clock.paused).toBe(true);
+  expect(release).toHaveBeenCalledOnce();
+  stop();
+});
 it('reports a failed checkpoint and stops counting until an explicit retry', () => {
   let failing = false;
   const clock = new TrainingClock('beginner', null, () => {

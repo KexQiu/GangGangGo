@@ -11,7 +11,12 @@ import { AppTopBar } from '../../../src/components/AppTopBar';
 import { PageHeader } from '../../../src/components/PageHeader';
 import { Screen } from '../../../src/components/Screen';
 import { ToiletRecordForm } from '../../../src/features/toilet/ToiletRecordForm';
-import { createToiletRecordDraft, sameToiletRecordFields } from '../../../src/features/toilet/toiletRecordLogic';
+import { getObservationMoment, type ManualRecordTime } from '../../../src/features/toilet/manualObservationTime';
+import {
+  applyToiletRecordEdits,
+  getEditableToiletRecordDraft,
+  sameToiletRecordFields,
+} from '../../../src/features/toilet/toiletRecordLogic';
 import { useToiletStore } from '../../../src/features/toilet/toiletStore';
 import { type ToiletRecordDraft, type ToiletSession } from '../../../src/features/toilet/toiletTypes';
 import { getToiletSession, ToiletRecordChangedError } from '../../../src/storage/repositories/toiletRepository';
@@ -66,8 +71,10 @@ function RecordEditor({ generation, ready, recordId }: { generation: number; rea
   }, [generation, readAttempt, ready, recordId]);
 
   const trackChanges = useCallback(
-    (draft: ToiletRecordDraft) => {
-      setDirty(Boolean(session && !sameToiletRecordFields(session, draft)));
+    (draft: ToiletRecordDraft, timeChanged: boolean) => {
+      setDirty(
+        timeChanged || Boolean(session && !sameToiletRecordFields(getEditableToiletRecordDraft(session), draft)),
+      );
     },
     [session],
   );
@@ -111,7 +118,7 @@ function RecordEditor({ generation, ready, recordId }: { generation: number; rea
     else router.replace(routes.trends);
   }
 
-  async function changeRecord(draft?: ToiletRecordDraft) {
+  async function changeRecord(draft?: ToiletRecordDraft, occurrence?: ManualRecordTime) {
     if (!session || operation.current || !navigation.isFocused() || !authSessionContext.isGenerationCurrent(generation))
       return;
     operation.current = true;
@@ -120,8 +127,18 @@ function RecordEditor({ generation, ready, recordId }: { generation: number; rea
     try {
       const target = { generation, original: session };
       if (!draft) await useToiletStore.getState().deleteSession(session.id, target);
-      else if (!sameToiletRecordFields(session, draft)) {
-        await useToiletStore.getState().updateSession({ ...session, ...draft }, target);
+      else {
+        const edited = applyToiletRecordEdits(session, draft);
+        const timeChanged =
+          occurrence &&
+          (occurrence.endedAt !== session.endedAt ||
+            occurrence.timePrecision !== (session.timePrecision ?? 'minute') ||
+            occurrence.localDate !== session.localDate);
+        if (edited !== session || timeChanged) {
+          const moment =
+            session.source === 'manual' && occurrence ? { ...occurrence, startedAt: occurrence.endedAt } : {};
+          await useToiletStore.getState().updateSession({ ...edited, ...moment }, target);
+        }
       }
       finishEditing();
     } catch (reason) {
@@ -190,12 +207,26 @@ function RecordEditor({ generation, ready, recordId }: { generation: number; rea
 
       {session && !isLoading && ready ? (
         <>
-          <PageHeader subtitle={`记录于 ${formatSessionDate(session.endedAt)}`} title="改一下这条记录" />
+          <PageHeader
+            subtitle={
+              session.timePrecision === 'day'
+                ? `${session.localDate ?? getObservationMoment(new Date(session.endedAt)).date} · 仅记日期`
+                : `记录于 ${formatSessionDate(session.endedAt)}`
+            }
+            title="改一下这条记录"
+          />
           <ToiletRecordForm
             key={readAttempt}
             disabled={busy || conflict}
             onDraftChange={trackChanges}
-            initialValue={createToiletRecordDraft(session)}
+            initialValue={getEditableToiletRecordDraft(session)}
+            legacyRecord={session.source ? undefined : session}
+            manualMoment={
+              session.source === 'manual'
+                ? getObservationMoment(new Date(session.endedAt), session.localDate, session.timePrecision)
+                : undefined
+            }
+            recordedAt={session.endedAt}
             onOpenSafety={() => router.push(routes.safety)}
             onSubmit={changeRecord}
             submitLabel="保存修改"

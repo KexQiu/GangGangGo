@@ -15,6 +15,7 @@ import { cancelToiletStageNotifications, syncToiletStageNotifications } from '..
 import { useToiletStore } from '../toilet/toiletStore';
 import { persistWatchTimerAction, useToiletTimerSessionStore } from '../toilet/toiletTimerSessionStore';
 import { isToiletTimerCompleted } from '../toilet/toiletDraftService';
+import { emptyToiletRecordDraft } from '../toilet/toiletRecordLogic';
 import { useTrainingStore } from '../training/trainingStore';
 import { type WatchEvent, type WatchEventAck, type WatchEventOwner } from './watchTypes';
 import { trackGrowthEvent } from '../growth/growthEventTracker';
@@ -93,13 +94,24 @@ async function handleHabitToggled(
   options: LocalMutationOptions,
 ) {
   const date = getLocalDateKey(new Date(event.createdAt));
+  const { snapshot } = event.payload;
+  if (snapshot && snapshot.date !== date) throw new PermanentMutationError('日期已变，请同步今天的小账本。');
   const store = useHabitStore.getState();
 
   if (event.payload.level) {
-    return store.setHabitLevel(date, event.payload.habitKey, event.payload.level, options);
+    return store.setHabitLevel(date, event.payload.habitKey, event.payload.level, {
+      ...options,
+      watchPrecondition: { empty: true },
+    });
   }
 
-  return store.clearHabitLevel(date, event.payload.habitKey, options);
+  if (!snapshot || snapshot.recordVersion === 'empty') {
+    throw new PermanentMutationError('缺少原记录的版本，已保留手机记录。请同步并在小账本里确认清除。');
+  }
+  return store.clearHabitLevel(date, event.payload.habitKey, {
+    ...options,
+    watchPrecondition: { recordVersion: snapshot.recordVersion },
+  });
 }
 
 async function handleToiletTimerAction(
@@ -153,11 +165,9 @@ async function handleToiletTimerAction(
 
   const result = await useToiletStore.getState().addSession(
     {
-      bleeding: false,
-      discomfort: false,
-      durationSeconds,
+      ...emptyToiletRecordDraft(durationSeconds),
       endedAt: endedAt.toISOString(),
-      feeling: 'normal',
+      source: 'timer',
       id: `watch-${event.id}`,
       startedAt: activeSession.startedAt,
     },

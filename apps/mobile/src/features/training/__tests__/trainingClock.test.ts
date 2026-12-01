@@ -1,5 +1,11 @@
-import { beforeEach, expect, it } from 'vitest';
-import { TrainingClock, parseTrainingCheckpoint, type TrainingCheckpoint } from '../trainingClock';
+import { createDefaultTrainingPreferences } from '@xiaotidu/contracts';
+import { beforeEach, expect, it, vi } from 'vitest';
+import {
+  TrainingClock,
+  parseTrainingCheckpoint,
+  prepareTrainingSession,
+  type TrainingCheckpoint,
+} from '../trainingClock';
 import { getTrainingPreset } from '../presets';
 let now: number;
 let wall: Date;
@@ -24,6 +30,32 @@ beforeEach(() => {
   now = 0;
   wall = new Date('2026-09-29T00:00:00Z');
   saved = null;
+});
+it('requires the guide at session entry before a new clock can create a checkpoint or issue a prompt', () => {
+  const preferences = createDefaultTrainingPreferences();
+  const persist = vi.fn();
+  expect(prepareTrainingSession('quick', preferences, null, persist)).toEqual({ guidePresetId: 'quick' });
+  expect(prepareTrainingSession(undefined, preferences, null, persist)).toEqual({ guidePresetId: 'beginner' });
+  expect(persist).not.toHaveBeenCalled();
+  preferences.onboardingSeen = true;
+  const { clock } = prepareTrainingSession('quick', preferences, null, persist);
+  expect(clock?.phase).toBe('prepare');
+  expect(persist).toHaveBeenCalledTimes(1);
+});
+
+it('retains the saved plan and paused state across onboarding, and allows review of an ended draft', () => {
+  const preferences = createDefaultTrainingPreferences();
+  const persist = vi.fn();
+  const timer = create('quick');
+  boundary(timer);
+  timer.pause();
+  expect(prepareTrainingSession('beginner', preferences, saved, persist)).toEqual({ guidePresetId: 'quick' });
+  const { clock } = prepareTrainingSession('beginner', { ...preferences, onboardingSeen: true }, saved, persist);
+  expect(clock?.paused).toBe(true);
+  expect(clock?.preset.id).toBe('quick');
+  timer.finish('discomfort');
+  expect(prepareTrainingSession('beginner', preferences, saved, persist).clock?.draft).toEqual(timer.draft);
+  expect(persist).not.toHaveBeenCalled();
 });
 it('prepares without counting, and counts only complete guided cycles for all modes', () => {
   for (const id of ['beginner', 'standard', 'quick']) {

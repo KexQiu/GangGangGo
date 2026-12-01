@@ -49,7 +49,14 @@ final class GangGangGoUITests: XCTestCase {
   func testHabitDetailRecordsTheChosenLevelOnFirstTap() {
     let app = launchApp()
     waitForHome(in: app)
-    tapWhenHittable(app.buttons["打开小账本详情"], in: app)
+    let emptyFiber = app.buttons["蔬果全谷，未记录"]
+    tapWhenHittable(emptyFiber, in: app)
+    for label in ["较少", "有一些", "较丰富"] {
+      let option = app.buttons["蔬果与全谷：\(label)"]
+      XCTAssertTrue(option.waitForExistence(timeout: 5) && !option.isSelected)
+    }
+    tapBack(in: app)
+    tapWhenHittable(emptyFiber, in: app)
     tapWhenHittable(app.buttons["蔬果与全谷：有一些"], in: app)
     XCTAssertTrue(app.buttons["蔬果与全谷：有一些"].isSelected)
     tapWhenHittable(app.buttons["返回"], in: app)
@@ -108,6 +115,32 @@ final class GangGangGoUITests: XCTestCase {
     tapWhenHittable(reopened.buttons["记好了"], in: reopened)
     waitForHome(in: reopened)
     XCTAssertTrue(reopened.buttons["蹲会儿，开始计时"].waitForExistence(timeout: 10))
+  }
+
+  func testManualObservationOpensCareBeforeSavingWithoutATimerOrTime() {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons["补记排便观察"], in: app)
+    tapWhenHittable(app.buttons["这次是否排出（选填）未排出"], in: app)
+    tapWhenHittable(app.buttons["便血或血迹有"], in: app)
+    XCTAssertFalse(app.buttons["一般"].exists)
+    tapWhenHittable(app.buttons["安全与就医说明"], in: app)
+    XCTAssertTrue(app.staticTexts["安全与就医说明"].firstMatch.waitForExistence(timeout: 8))
+    tapBack(in: app)
+    XCTAssertTrue(app.buttons["便血或血迹有"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["便血或血迹有"].isSelected)
+    tapWhenHittable(app.buttons["保存补记"], in: app)
+    waitForHome(in: app)
+    XCTAssertTrue(app.buttons["蹲会儿，开始计时"].exists)
+    tapWhenHittable(tabButton("tab-trends", in: app), in: app)
+    let metric = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "蹲会儿，", " 次")).firstMatch
+    tapWhenHittable(metric, in: app)
+    let edit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label ENDSWITH %@", "仅记日期", "编辑或删除")).firstMatch
+    tapWhenHittable(edit, in: app)
+    XCTAssertTrue(app.buttons["便血或血迹有"].waitForExistence(timeout: 8) && app.buttons["便血或血迹有"].isSelected)
+    tapWhenHittable(app.buttons["删除本次记录"], in: app)
+    tapWhenHittable(app.alerts.buttons["删除"], in: app)
+    XCTAssertTrue(app.staticTexts["蹲会儿明细"].waitForExistence(timeout: 8))
   }
 
   func testHistoryKeepsChangesWhileReadingGuidanceAndReturnsToTheUpdatedDay() throws {
@@ -273,6 +306,11 @@ final class GangGangGoUITests: XCTestCase {
     let emptyWater = app.buttons["饮水，未记录"]
     XCTAssertTrue(emptyWater.waitForExistence(timeout: 10), app.debugDescription)
     tapWhenHittable(emptyWater, in: app)
+    let waterLevel = app.buttons["今日饮水：0–3杯"]
+    XCTAssertTrue(waterLevel.waitForExistence(timeout: 8))
+    XCTAssertFalse(waterLevel.isSelected)
+    tapWhenHittable(waterLevel, in: app)
+    tapBack(in: app)
     let recordedWater = app.buttons.matching(
       NSPredicate(format: "label BEGINSWITH %@", "饮水，已记录")
     ).firstMatch

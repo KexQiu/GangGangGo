@@ -14,6 +14,7 @@ import {
   type ToiletSessionCursor,
 } from '../../storage/repositories/toiletRepository';
 import { notifyLocalDataChanged } from '../sync/localDataEvents';
+import { getLocalDateKey } from '../habits/habitLogic';
 import { type ToiletSession } from './toiletTypes';
 
 type ToiletState = {
@@ -128,13 +129,7 @@ export const useToiletStore = create<ToiletState>((set, get) => ({
 }));
 
 export function getTodayToiletSessionCount(sessions: ToiletSession[], now = new Date()): number {
-  return sessions.filter((session) => isSameLocalDate(new Date(session.endedAt), now)).length;
-}
-
-function isSameLocalDate(left: Date, right: Date): boolean {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
+  const today = getLocalDateKey(now);
+  return sessions.filter((session) => (session.localDate ?? getLocalDateKey(new Date(session.endedAt))) === today)
+    .length;
 }

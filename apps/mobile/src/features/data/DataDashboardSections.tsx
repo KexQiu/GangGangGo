@@ -16,6 +16,7 @@ import { getTrainingPreset } from '../training/presets';
 import type { DailyDataDetails } from './dailyData';
 import {
   buildDataTrendModel,
+  formatMaxDuration,
   formatRecordedDuration,
   formatTrendAxisValue,
   formatTrendShortDate,
@@ -126,6 +127,10 @@ export function DataTrendChart({
   const selectedIndex = Math.max(0, Math.min(selected, model.points.length - 1));
   const selectedSummary = model.days[selectedIndex];
   const selectedPoint = model.points[selectedIndex];
+  const valueLabel =
+    category === 'toilet' && selectedSummary && selectedSummary.toilet.sessionCount > 0
+      ? formatMaxDuration(selectedSummary.toilet)
+      : formatTrendValue(selectedPoint?.rawValue ?? null, category);
   const updateSelection = useCallback(
     (x: number, commit = false) => {
       const index = getTrendSelectionIndex(x, widthRef.current, model.points.length);
@@ -213,10 +218,10 @@ export function DataTrendChart({
       </View>
       <View style={styles.chartValueRow}>
         <View style={styles.chartValueCopy}>
-          <Text style={styles.chartValue}>{formatTrendValue(selectedPoint?.rawValue ?? null, category)}</Text>
+          <Text style={styles.chartValue}>{valueLabel}</Text>
           <Text style={styles.chartDate}>
             {selectedSummary ? `${formatFullDate(selectedSummary.date)} · ${trendMetricLabel(category)}` : '暂无记录'}
-            {selectedPoint?.attention ? ' · 有观察标记' : ''}
+            {selectedPoint?.attention ? ' · 当天有观察标记' : ''}
           </Text>
         </View>
         {selectedSummary ? (
@@ -252,7 +257,7 @@ export function DataTrendChart({
           accessibilityRole="adjustable"
           accessibilityValue={{
             text: selectedSummary
-              ? `${formatFullDate(selectedSummary.date)}，${formatTrendValue(selectedPoint?.rawValue ?? null, category)}${selectedPoint?.attention ? '，有观察标记' : ''}`
+              ? `${formatFullDate(selectedSummary.date)}，${valueLabel}${selectedPoint?.attention ? '，当天有观察标记' : ''}`
               : '暂无记录',
           }}
           onAccessibilityAction={(event) => {
@@ -374,7 +379,9 @@ export function DataTrendChart({
           </Svg>
           {!model.hasAnyRecord ? (
             <Text pointerEvents="none" style={styles.chartEmpty}>
-              {emptyTrendMessage(category)}
+              {category === 'toilet' && model.days.some((day) => day.toilet.sessionCount > 0)
+                ? '这段时间的如厕记录暂无可显示的最长时长'
+                : emptyTrendMessage(category)}
             </Text>
           ) : null}
         </Pressable>
@@ -435,6 +442,7 @@ export function DailyDataDetailModal({
   onRetry,
   onClose,
   onEditToiletRecord,
+  onAddToiletRecord,
   section,
 }: {
   date: string | null;
@@ -444,6 +452,7 @@ export function DailyDataDetailModal({
   onRetry: () => void;
   onClose: () => void;
   onEditToiletRecord: (id: string) => void;
+  onAddToiletRecord: (date: string) => void;
   section: DailyDataDetailSection | null;
 }) {
   const { colors } = useAppTheme();
@@ -468,6 +477,11 @@ export function DailyDataDetailModal({
     >
       {date ? (
         <>
+          {section === null || section === 'toilet' ? (
+            <AppButton variant="secondary" onPress={() => onAddToiletRecord(date)}>
+              补记这一天的排便观察
+            </AppButton>
+          ) : null}
           {loading && !details ? <Text style={styles.emptyText}>正在读取当天记录…</Text> : null}
           {error ? (
             <View style={styles.modalLoading}>
@@ -642,18 +656,27 @@ function ToiletDetailCard({
 }) {
   const { colors } = useAppTheme();
   const styles = createDataStyles(colors);
+  const timeLabel = session.timePrecision === 'day' ? '仅记日期' : formatTime(session.endedAt);
   const labels = [
-    feelingLabel(session.feeling),
+    session.outcome === 'passed' ? '已排出' : session.outcome === 'not_passed' ? '尝试但未排出' : null,
+    !session.source && session.feeling === 'normal'
+      ? '一般（旧版预选项）'
+      : session.feeling
+        ? feelingLabel(session.feeling)
+        : null,
     getToiletStoolShapeLabel(session.stoolShape),
     getToiletStoolColorLabel(session.stoolColor),
     ...(session.signals ?? []).map((signal) => signal.label),
-    ...(session.discomfort ? ['疼痛或不适'] : []),
-    ...(session.bleeding ? ['便血或血迹'] : []),
+    session.discomfort ? '疼痛或不适' : session.source && session.discomfort === false ? '无疼痛或不适' : null,
+    session.bleeding ? '便血或血迹' : session.source && session.bleeding === false ? '未见便血或血迹' : null,
   ].filter(Boolean) as string[];
   const content = (
     <>
       <View style={styles.sessionHeader}>
-        <Text style={styles.sessionTime}>{formatTime(session.endedAt)}</Text>
+        <Text style={styles.sessionTime}>
+          {timeLabel}
+          {session.source === 'manual' ? ' · 补记' : ''}
+        </Text>
         <Text style={styles.sessionDuration}>{formatRecordedDuration(session.durationSeconds)}</Text>
       </View>
       <Text style={styles.sessionToggle}>
@@ -680,11 +703,7 @@ function ToiletDetailCard({
       ) : (
         <View>{content}</View>
       )}
-      <AppButton
-        onPress={onEdit}
-        variant="secondary"
-        accessibilityLabel={`${formatTime(session.endedAt)} 的记录，编辑或删除`}
-      >
+      <AppButton onPress={onEdit} variant="secondary" accessibilityLabel={`${timeLabel} 的记录，编辑或删除`}>
         编辑或删除
       </AppButton>
     </View>
@@ -712,7 +731,7 @@ function emptyTrendMessage(category: TrendCategory) {
       ? '这段时间还没有小账本记录'
       : '这段时间还没有蹲会儿记录';
 }
-function feelingLabel(value: ToiletSession['feeling']) {
+function feelingLabel(value: NonNullable<ToiletSession['feeling']>) {
   return { difficult: '困难', normal: '一般', smooth: '顺畅' }[value];
 }
 function formatTime(value: string) {

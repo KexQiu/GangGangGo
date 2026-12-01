@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import WatchKit
 
@@ -180,7 +181,10 @@ struct WatchTrainingView: View {
         pauseTraining()
         return
       }
-      active.sample()
+      active.sample {
+        WKInterfaceDevice.current().play(.click)
+        AccessibilityNotification.Announcement("练习已暂停，请充分放松。").post()
+      }
       trainingSession = active
       persist()
       startPromptedPhase()

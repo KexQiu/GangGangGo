@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
+  confirmTrainingRemindersPaused,
   getReminderPermissionState,
   openReminderNotificationSettings,
   requestReminderPermission,
@@ -126,7 +127,21 @@ it('continues to use the same recurring slots on day three and after a month', a
 it('reports a scheduling failure and clears the partial plan', async () => {
   mocks.schedule.mockRejectedValueOnce(new Error('native scheduler failed'));
   await expect(syncReminderNotifications(settings)).rejects.toThrow('native scheduler failed');
-  expect(mocks.list).toHaveBeenCalledTimes(2);
+  expect(mocks.cancel.mock.calls).toEqual([['old-reminder'], [mocks.schedule.mock.calls[0][0].identifier]]);
+});
+
+it('verifies that training notifications are gone and preserves other reminders if cancellation fails', async () => {
+  const request = (kind: string) => ({
+    identifier: kind,
+    content: { data: { app: 'xiaotidu', kind } },
+  });
+  mocks.list.mockResolvedValue([request('kegel'), request('sedentary'), request('toilet')]);
+  mocks.cancel.mockRejectedValueOnce(new Error('OS refused'));
+  await expect(syncReminderNotifications({ ...settings, kegelEnabled: false })).rejects.toThrow('OS refused');
+  expect(mocks.cancel.mock.calls).toEqual([['kegel']]);
+  await expect(confirmTrainingRemindersPaused()).rejects.toThrow('仍有训练提醒');
+  mocks.list.mockResolvedValue([request('sedentary'), request('toilet')]);
+  await expect(confirmTrainingRemindersPaused()).resolves.toBeUndefined();
 });
 
 it('does not report success when the system cannot calculate any next trigger', async () => {

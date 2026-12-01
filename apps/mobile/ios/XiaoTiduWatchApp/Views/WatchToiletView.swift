@@ -82,7 +82,7 @@ struct WatchToiletView: View {
       }
       Button("取消", role: .cancel) {}
     } message: {
-      Text("会把当前蹲会儿记录发给 iPhone。")
+      Text("只记录这次计时。排便情况可以在 iPhone 的「数据回看」里补充。")
     }
     .onReceive(tick) { date in
       now = date

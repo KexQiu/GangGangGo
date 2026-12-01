@@ -13,6 +13,7 @@ export const routes = {
   settings: '/settings',
   toilet: '/toilet',
   toiletComplete: '/toilet/complete',
+  toiletManual: '/toilet/manual',
   toiletRecord: (id: string) => `/toilet/records/${encodeURIComponent(id)}`,
   trends: '/trends',
   training: '/training',

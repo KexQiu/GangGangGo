@@ -110,6 +110,30 @@ describe('Watch protocol v6 fixture', () => {
     expect(createInvalidWatchPayloadAck(payload)).toMatchObject({ eventId: 'invalid-event', status: 'rejected' });
   });
 
+  it('requires a dated snapshot for guarded selections and limits no bowel movement to the bowel item', () => {
+    const parse = (fields: object) =>
+      extractWatchEvent({
+        type: 'watch_event',
+        event: {
+          createdAt: '2026-12-01T10:00:00Z',
+          id: 'selection',
+          owner: { userId: 'a', profileId: 'p' },
+          type: 'habit_selected',
+          schemaVersion: 4,
+          payload: fields,
+        },
+      });
+    const fields = { habitKey: 'bowel', level: 'not_today', recordDate: '2026-12-01', recordVersion: 'empty' };
+    expect(parse(fields)?.payload).toEqual({
+      habitKey: 'bowel',
+      level: 'not_today',
+      snapshot: { date: fields.recordDate, recordVersion: 'empty' },
+    });
+    expect(parse({ ...fields, habitKey: 'water' })).toBeNull();
+    expect(parse({ ...fields, recordDate: '2026-02-31' })).toBeNull();
+    expect(parse({ habitKey: 'bowel' })).toBeNull();
+  });
+
   it('normalizes a Swift-encoded omitted habit level to a clear operation', () => {
     expect(
       extractWatchEvent({

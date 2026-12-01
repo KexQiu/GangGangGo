@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDataTrendModel,
   formatTrendValue,
+  formatMaxDuration,
   getTrendSelectionIndex,
   shouldCaptureTrendGesture,
   trendChartFrame,
@@ -57,7 +58,7 @@ describe('data trend presentation', () => {
     expect(model.yMax).toBeGreaterThanOrEqual(21);
   });
 
-  it('falls back to the stored median for summaries created before maximum duration was added', () => {
+  it('keeps a missing historical maximum distinct from the median', () => {
     const day = summary('2026-07-22');
     day.toilet.maxDurationSeconds = 0;
     day.toilet.medianDurationSeconds = 360;
@@ -65,7 +66,10 @@ describe('data trend presentation', () => {
 
     const model = buildDataTrendModel([day], 30, 'toilet');
 
-    expect(model.points[0]?.rawValue).toBe(6);
+    expect(model.points[0]?.rawValue).toBeNull();
+    expect(formatMaxDuration(day.toilet)).toBe('暂无最长时长');
+    day.toilet.maxDurationSeconds = 20;
+    expect(formatMaxDuration(day.toilet)).toBe('20 秒');
   });
 
   it('treats an unrecorded training day as a gap instead of a zero result', () => {

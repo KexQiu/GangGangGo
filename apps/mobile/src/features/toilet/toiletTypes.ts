@@ -1,4 +1,5 @@
 export type ToiletFeeling = 'smooth' | 'normal' | 'difficult';
+export type ToiletOutcome = 'passed' | 'not_passed';
 
 export type ToiletStoolShape = 'hard' | 'formed' | 'loose';
 
@@ -20,10 +21,14 @@ export type ToiletSession = {
   id: string;
   startedAt: string;
   endedAt: string;
-  durationSeconds: number;
-  feeling: ToiletFeeling;
-  discomfort: boolean;
-  bleeding: boolean;
+  source?: 'timer' | 'manual';
+  timePrecision?: 'day' | 'minute';
+  localDate?: string;
+  outcome?: ToiletOutcome | null;
+  durationSeconds: number | null;
+  feeling: ToiletFeeling | null;
+  discomfort: boolean | null;
+  bleeding: boolean | null;
   signals?: ToiletSignal[];
   stoolColor?: ToiletStoolColor | null;
   stoolShape?: ToiletStoolShape | null;
@@ -31,5 +36,5 @@ export type ToiletSession = {
 
 export type ToiletRecordDraft = Pick<
   ToiletSession,
-  'bleeding' | 'discomfort' | 'durationSeconds' | 'feeling' | 'signals' | 'stoolColor' | 'stoolShape'
+  'bleeding' | 'discomfort' | 'durationSeconds' | 'feeling' | 'outcome' | 'signals' | 'stoolColor' | 'stoolShape'
 >;

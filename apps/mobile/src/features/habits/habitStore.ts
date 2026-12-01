@@ -1,9 +1,13 @@
 import { authSessionContext } from '../../api/sessionContext';
-import type { LocalMutationOptions, LocalMutationResult } from '../../storage/localMutation';
+import type { LocalMutationResult } from '../../storage/localMutation';
 import { create } from 'zustand';
 
 import { buildLocalDateRange } from '../../storage/dateRange';
-import { listHabitCheckInsPage, saveHabitLevel } from '../../storage/repositories/habitRepository';
+import {
+  listHabitCheckInsPage,
+  saveHabitLevel,
+  type HabitMutationOptions,
+} from '../../storage/repositories/habitRepository';
 import { notifyLocalDataChanged } from '../sync/localDataEvents';
 import { getLocalDateKey } from './habitLogic';
 import { type HabitCheckIn, type HabitKey, type HabitRecordLevel } from './habitTypes';
@@ -13,7 +17,7 @@ type HabitState = {
   clearHabitLevel: (
     date: string,
     key: HabitKey,
-    options?: LocalMutationOptions,
+    options?: HabitMutationOptions,
   ) => Promise<LocalMutationResult<HabitCheckIn>>;
   error: string | null;
   hasHydrated: boolean;
@@ -24,7 +28,7 @@ type HabitState = {
     date: string,
     key: HabitKey,
     level: HabitRecordLevel,
-    options?: LocalMutationOptions,
+    options?: HabitMutationOptions,
   ) => Promise<LocalMutationResult<HabitCheckIn>>;
 };
 
@@ -77,7 +81,7 @@ async function persistLevel(
   date: string,
   key: HabitKey,
   level: HabitRecordLevel | null,
-  options: LocalMutationOptions = {},
+  options: HabitMutationOptions = {},
 ) {
   const generation = options.generation ?? authSessionContext.captureLocalGeneration();
   try {

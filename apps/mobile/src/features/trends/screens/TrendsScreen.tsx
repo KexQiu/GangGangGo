@@ -178,6 +178,10 @@ export default function TrendsScreen() {
           detailReader.reset();
           router.push(routes.toiletRecord(id));
         }}
+        onAddToiletRecord={(date) => {
+          detailReader.reset();
+          router.push({ pathname: routes.toiletManual, params: { date } });
+        }}
         onClose={() => {
           detailReader.reset();
           setDetailDate(null);

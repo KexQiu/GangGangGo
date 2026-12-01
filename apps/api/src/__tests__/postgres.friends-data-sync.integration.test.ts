@@ -1,13 +1,17 @@
 import { createDefaultTrainingPreferences } from '@xiaotidu/contracts';
 import { randomUUID } from 'node:crypto';
 
-import type { DataSyncMutation } from '@xiaotidu/contracts';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { DataSyncMutation, ToiletSessionSyncPayload } from '@xiaotidu/contracts';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 import type { DatabaseClient } from '../db/client.js';
+import { dailyActivitySummaries } from '../db/schema.js';
 import { createDrizzleDataSyncService } from '../modules/dataSync/dataSyncService.js';
+import { dateKeyInTimezone } from '../modules/friends/friend.policy.js';
 import { createDrizzleFriendService } from '../modules/friends/friendService.js';
 import {
+  addDaysToDateKey,
   cleanupIntegrationUsers,
   createIntegrationDatabaseClient,
   createIntegrationUser,
@@ -58,7 +62,7 @@ describeWithDatabase('postgres friend and data sync integration', () => {
             presetId: 'beginner',
             startedAt: now,
             endedAt: now,
-            localDate: now.slice(0, 10),
+            localDate: dateKeyInTimezone(owner.timezone, new Date(now)),
             durationSeconds: 7,
             completedRepetitions: 1,
             isCompleted: false,
@@ -106,7 +110,7 @@ describeWithDatabase('postgres friend and data sync integration', () => {
     const now = new Date();
     const endedAt = now.toISOString();
     const startedAt = new Date(now.getTime() - 120_000).toISOString();
-    const localDate = endedAt.slice(0, 10);
+    const localDate = dateKeyInTimezone(owner.timezone, now);
     const mutation: DataSyncMutation = {
       changedAt: endedAt,
       entityId: `training-${randomUUID()}`,
@@ -158,7 +162,7 @@ describeWithDatabase('postgres friend and data sync integration', () => {
     await friends.acceptInvite(viewer, invite.token);
     await friends.updateSettings(owner, viewer.id, { historyDays: 7, habitLevel: 'detailed' });
     const now = new Date();
-    const date = now.toISOString().slice(0, 10);
+    const date = dateKeyInTimezone(owner.timezone, now);
     const payload = {
       date,
       bowel: 'not_today' as const,
@@ -187,5 +191,114 @@ describeWithDatabase('postgres friend and data sync integration', () => {
       bowel: 'not_today',
       completionCount: 4,
     });
+  });
+
+  it('moves a manual observation between daily summaries without sharing its provenance or announcing a live visit', async () => {
+    const owner = await createIntegrationUser(client, createdUserIds, 'manual-owner');
+    const viewer = await createIntegrationUser(client, createdUserIds, 'manual-viewer');
+    const sendToUser = vi.fn().mockResolvedValue(undefined);
+    const friends = createDrizzleFriendService(client.db, { pushNotificationService: { sendToUser } });
+    const sync = createDrizzleDataSyncService(client.db, { friendService: friends });
+    await friends.acceptInvite(viewer, (await friends.createInvite(owner)).token);
+    await friends.updateSettings(owner, viewer.id, {
+      historyDays: 7,
+      notifyFriendOnToiletEnd: true,
+      toiletLevel: 'detailed',
+    });
+    await friends.updateSettings(viewer, owner.id, { allowToiletEndNotificationsFromFriend: true });
+
+    const now = new Date();
+    const today = dateKeyInTimezone(owner.timezone, now);
+    const yesterday = addDaysToDateKey(today, -1);
+    const payload: ToiletSessionSyncPayload = {
+      bleeding: true,
+      discomfort: null,
+      durationSeconds: null,
+      endedAt: now.toISOString(),
+      feeling: null,
+      localDate: today,
+      outcome: 'passed',
+      signals: [],
+      source: 'manual',
+      startedAt: now.toISOString(),
+      stoolColor: null,
+      stoolShape: null,
+      timePrecision: 'day',
+    };
+    const mutation: DataSyncMutation = {
+      changedAt: now.toISOString(),
+      entityId: randomUUID(),
+      entityType: 'toilet_session',
+      mutationId: randomUUID(),
+      operation: 'upsert',
+      payload,
+    };
+    const observationSummary = {
+      attentionCount: 1,
+      colorCounts: {},
+      feelingCounts: {},
+      longSessionCount: 0,
+      maxDurationSeconds: null,
+      medianDurationSeconds: null,
+      sessionCount: 1,
+      shapeCounts: {},
+      signalCounts: {},
+      totalDurationSeconds: null,
+    };
+    const emptySummary = {
+      ...observationSummary,
+      attentionCount: 0,
+      maxDurationSeconds: 0,
+      medianDurationSeconds: 0,
+      sessionCount: 0,
+      totalDurationSeconds: 0,
+    };
+    await sync.push(owner, [mutation], owner.timezone);
+    const firstPull = await sync.pull(owner, '0');
+    expect(firstPull.changes.map((change) => change.payload)).toEqual([payload]);
+    const sharedBefore = await friends.getFriendData(viewer, owner.id);
+    expect(JSON.stringify(sharedBefore)).not.toMatch(/"(?:source|timePrecision)":/);
+    expect(sharedBefore.days.find((day) => day.date === today)?.toilet).toEqual({
+      ...observationSummary,
+      level: 'detailed',
+      toiletRecorded: true,
+    });
+
+    const yesterdayAnchor = new Date(now.getTime() - 86_400_000).toISOString();
+    const moved = { ...payload, localDate: yesterday, startedAt: yesterdayAnchor, endedAt: yesterdayAnchor };
+    await sync.push(owner, [{ ...mutation, mutationId: randomUUID(), payload: moved }], owner.timezone);
+    expect((await sync.pull(owner, firstPull.nextCursor)).changes.map((change) => change.payload)).toEqual([moved]);
+    const ownDays = await client.db
+      .select({ summary: dailyActivitySummaries.summary })
+      .from(dailyActivitySummaries)
+      .where(eq(dailyActivitySummaries.userId, owner.id));
+    const sharedAfter = await friends.getFriendData(viewer, owner.id);
+    for (const [date, summary] of [
+      [yesterday, observationSummary],
+      [today, emptySummary],
+    ] as const) {
+      expect(ownDays.find((row) => row.summary.date === date)?.summary.toilet).toEqual(summary);
+      expect(sharedAfter.days.find((day) => day.date === date)?.toilet).toEqual({
+        ...summary,
+        level: 'detailed',
+        toiletRecorded: summary.sessionCount === 1,
+      });
+    }
+
+    // A manual entry can also have a known duration and an end time eligible for a live notification.
+    const timedManual = {
+      ...payload,
+      durationSeconds: 60,
+      startedAt: new Date(now.getTime() - 60_000).toISOString(),
+      timePrecision: 'minute' as const,
+    };
+    const timedResult = await sync.push(
+      owner,
+      [{ ...mutation, entityId: randomUUID(), mutationId: randomUUID(), payload: timedManual }],
+      owner.timezone,
+    );
+    expect(timedResult.changes.map((change) => change.payload)).toEqual([timedManual]);
+    expect((await friends.listEvents(viewer, owner.id, { limit: 30 })).events).toEqual([]);
+    expect(sendToUser).not.toHaveBeenCalled();
   });
 });

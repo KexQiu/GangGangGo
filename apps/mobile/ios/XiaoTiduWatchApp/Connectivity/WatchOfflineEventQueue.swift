@@ -14,6 +14,8 @@ struct WatchOutboundEvent: Codable, Equatable, Sendable {
     var action: String?
     var session: WatchTrainingRecord?
     var elapsedSeconds: Int?
+    var recordDate: String?
+    var recordVersion: String?
     var habitKey: String?
     var level: String?
     var sessionId: String?
@@ -57,7 +59,7 @@ struct WatchOutboundEvent: Codable, Equatable, Sendable {
     switch event.type {
     case "training_finished":
       return "菊花抬记录待同步"
-    case "habit_toggled":
+    case "habit_toggled", "habit_selected":
       return "\(habitTitle(for: event.payload.habitKey))待同步"
     case "toilet_timer_action":
       return "\(toiletActionTitle(for: event.payload.action))待同步"
@@ -75,10 +77,11 @@ struct WatchOutboundEvent: Codable, Equatable, Sendable {
     return event
   }
 
-  static func habitToggled(owner: WatchEventOwner, habitKey: String, level: String?)
-    -> WatchOutboundEvent
-  {
-    make(owner: owner, type: "habit_toggled", payload: Payload(habitKey: habitKey, level: level))
+  static func habitSelected(target: WatchHabitTarget, recordVersion: String, level: String?) -> WatchOutboundEvent {
+    var payload = Payload(habitKey: target.key, level: level)
+    payload.recordDate = target.date
+    payload.recordVersion = recordVersion
+    return make(owner: target.owner, type: "habit_selected", payload: payload)
   }
 
   static func toiletTimerAction(
@@ -137,7 +140,14 @@ struct WatchOutboundEvent: Codable, Equatable, Sendable {
   }
 }
 
+struct WatchHabitTarget: Equatable, Sendable {
+  var owner: WatchEventOwner
+  var date: String
+  var key: String
+}
+
 struct WatchPendingQueueSnapshot: Equatable, Sendable {
+  var habitTargets: [WatchHabitTarget] = []
   var count: Int
   var summaries: [String]
 }
@@ -251,6 +261,12 @@ actor WatchOfflineEventQueue {
 
   private func makeSnapshot() -> WatchPendingQueueSnapshot {
     WatchPendingQueueSnapshot(
+      habitTargets: events.compactMap { pending in
+        let event = pending.event
+        guard event.type == "habit_selected", let date = event.payload.recordDate, let key = event.payload.habitKey
+        else { return nil }
+        return WatchHabitTarget(owner: event.owner, date: date, key: key)
+      },
       count: events.count,
       summaries: events.map(\.summary)
     )

@@ -35,6 +35,7 @@ type ToiletPriorityCardProps = {
   disabled: boolean;
   status: 'idle' | 'running' | 'paused' | 'other';
   onPress: () => void;
+  onAddObservation: () => void;
 };
 
 const timerCopy = {
@@ -44,7 +45,7 @@ const timerCopy = {
   other: { button: '查看计时', hint: '这台设备上还有一次未结束的计时。' },
 };
 
-export function ToiletPriorityCard({ disabled, status, onPress }: ToiletPriorityCardProps) {
+export function ToiletPriorityCard({ disabled, status, onPress, onAddObservation }: ToiletPriorityCardProps) {
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
   const { button, hint } = timerCopy[status];
@@ -64,6 +65,9 @@ export function ToiletPriorityCard({ disabled, status, onPress }: ToiletPriority
       </View>
       <AppButton accessibilityLabel={`蹲会儿，${button}`} disabled={disabled} onPress={onPress}>
         {button}
+      </AppButton>
+      <AppButton disabled={disabled} onPress={onAddObservation} variant="secondary">
+        补记排便观察
       </AppButton>
     </AppCard>
   );

@@ -89,6 +89,7 @@ export async function syncReminderNotifications(settings: ReminderSettings): Pro
       });
     }
   }
+  const attemptedSlots = new Set<string>();
   try {
     if (plan.size) await ensureAndroidNotificationChannel();
     const retained = new Set<string>();
@@ -109,15 +110,18 @@ export async function syncReminderNotifications(settings: ReminderSettings): Pro
       await Notifications.cancelScheduledNotificationAsync(request.identifier);
     }
     for (const [identifier, { kind, trigger }] of plan) {
-      if (!retained.has(identifier)) await scheduleReminderNotification(kind, settings, { identifier, trigger });
+      if (!retained.has(identifier)) {
+        attemptedSlots.add(identifier);
+        await scheduleReminderNotification(kind, settings, { identifier, trigger });
+      }
       const next = await Notifications.getNextTriggerDateAsync(trigger);
       if (next === null || !Number.isFinite(next)) throw new Error('系统没有返回下次提醒的时间，可以再试一次。');
       nextReminderAt = Math.min(nextReminderAt ?? next, next);
     }
     return { scheduledCount: plan.size, nextReminderAt };
   } catch (error) {
-    // 不把只排入部分的计划展示为成功；下一次校准会重新清理。
-    await cancelReminderNotifications().catch(() => undefined);
+    // 仅回滚本次新安排的通知，已经生效的其他提醒继续按原计划发送。
+    await Promise.allSettled([...attemptedSlots].map((id) => Notifications.cancelScheduledNotificationAsync(id)));
     throw error;
   }
 }
@@ -149,6 +153,13 @@ async function listReminderNotifications() {
     const data = notification.content.data;
     return data && data.app === NOTIFICATION_APP_KEY && (data.kind === 'kegel' || data.kind === 'sedentary');
   });
+}
+
+export async function confirmTrainingRemindersPaused(): Promise<void> {
+  const scheduled = await listReminderNotifications();
+  if (scheduled.some((request) => request.content.data?.kind === 'kegel')) {
+    throw new Error('系统仍有训练提醒待发送，请重试暂停。');
+  }
 }
 
 export async function cancelReminderNotifications(): Promise<void> {

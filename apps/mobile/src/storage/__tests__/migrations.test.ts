@@ -19,7 +19,7 @@ describe('SQLite migrations', () => {
 
     await runMigrations(harness.db);
 
-    expect(getUserVersion(harness.database)).toBe(5);
+    expect(getUserVersion(harness.database)).toBe(6);
     expect(getTableNames(harness.database)).toEqual([
       'app_metadata',
       'daily_activity_summaries',
@@ -63,11 +63,38 @@ describe('SQLite migrations', () => {
 
     await runMigrations(harness.db);
 
-    expect(getUserVersion(harness.database)).toBe(5);
+    expect(getUserVersion(harness.database)).toBe(6);
     expect(getIds(harness.database, 'reminder_settings')).toEqual(['default']);
     expect(harness.database.prepare('SELECT sql FROM sqlite_master ORDER BY name').all()).toEqual(schema);
     expect(getColumnNames(harness.database, 'reminder_settings')).not.toContain('quiet_hours_start');
     expect(getColumnNames(harness.database, 'reminder_settings')).not.toContain('quiet_hours_end');
+  });
+
+  it('upgrades legacy summaries using the true maximum and preserves records, tombstones and pending uploads', async () => {
+    const { db, database } = createDatabaseHarness();
+    await runMigrations(db);
+    // Recreate the v5 toilet rows as they were stored before optional observations.
+    database.exec(`ALTER TABLE toilet_sessions DROP COLUMN outcome;
+      ALTER TABLE toilet_sessions DROP COLUMN source;
+      PRAGMA user_version = 5;
+      INSERT INTO toilet_sessions (id, started_at, ended_at, local_date, duration_seconds, feeling, discomfort, bleeding, deleted_at, sync_version)
+      VALUES ('short','t','t','2026-09-25',10,'normal',0,0,NULL,8),('long','t','t','2026-09-25',90,'smooth',0,0,NULL,9),('removed','t','t','2026-09-25',300,'difficult',1,0,'deleted',12);
+      INSERT INTO daily_activity_summaries (profile_id,date,toilet_session_count,toilet_median_duration_seconds,toilet_max_duration_seconds,toilet_total_duration_seconds,computed_at)
+      VALUES ('local-default','2026-09-25',2,50,0,100,'t'),('local-default','2026-09-26',2,50,0,100,'t');
+      INSERT INTO data_sync_outbox (mutation_id,profile_id,entity_type,entity_id,operation,payload_json,changed_at) VALUES ('pending','local-default','toilet_session','removed','delete',NULL,'t');`);
+    await runMigrations(db);
+    expect(
+      database.prepare('SELECT toilet_max_duration_seconds FROM daily_activity_summaries ORDER BY date').all(),
+    ).toEqual([{ toilet_max_duration_seconds: 90 }, { toilet_max_duration_seconds: null }]);
+    expect(
+      database.prepare("SELECT source,outcome,deleted_at,sync_version FROM toilet_sessions WHERE id = 'removed'").get(),
+    ).toEqual({
+      source: null,
+      outcome: null,
+      deleted_at: 'deleted',
+      sync_version: 12,
+    });
+    expect(database.prepare('SELECT mutation_id FROM data_sync_outbox').get()?.mutation_id).toBe('pending');
   });
 
   it('rolls back a failed initialization and can retry from an empty database', async () => {
@@ -77,7 +104,7 @@ describe('SQLite migrations', () => {
     expect(getTableNames(harness.database)).toEqual([]);
 
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(5);
+    expect(getUserVersion(harness.database)).toBe(6);
     expect(getTableNames(harness.database)).toContain('reminder_settings');
   });
 
@@ -97,7 +124,7 @@ describe('SQLite migrations', () => {
       .exec(`ALTER TABLE data_sync_state DROP COLUMN last_completed_at; DROP TABLE toilet_record_drafts; DROP TABLE watch_event_receipts; PRAGMA user_version = 1;
       INSERT INTO habit_checkins (date, water, updated_at) VALUES ('2026-09-28', 'good', '2026-09-28T00:00:00Z');`);
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(5);
+    expect(getUserVersion(harness.database)).toBe(6);
     expect(harness.database.prepare('SELECT water FROM habit_checkins').get()?.water).toBe('good');
     expect(getTableNames(harness.database)).toContain('watch_event_receipts');
   });
@@ -110,9 +137,31 @@ describe('SQLite migrations', () => {
       .exec(`ALTER TABLE data_sync_state DROP COLUMN last_completed_at; DROP TABLE toilet_record_drafts; PRAGMA user_version = 2;
       INSERT INTO habit_checkins (date, water, updated_at) VALUES ('2026-09-28', 'good', '2026-09-28T00:00:00Z');`);
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(5);
+    expect(getUserVersion(harness.database)).toBe(6);
     expect(harness.database.prepare('SELECT water FROM habit_checkins').get()?.water).toBe('good');
     expect(getTableNames(harness.database)).toContain('toilet_record_drafts');
+  });
+
+  it('bootstraps date-only observations without fabricating symptoms or a duration', async () => {
+    const { db, database } = createDatabaseHarness();
+    await runMigrations(db);
+    database.exec(`INSERT INTO toilet_sessions (id, started_at, ended_at, local_date, source, time_precision, outcome, bleeding)
+      VALUES ('manual',datetime('now'),datetime('now'),date('now','localtime'),'manual','day','not_passed',1);`);
+    await enqueueUnsyncedProfileData(db, 'local-default');
+    const payload = JSON.parse(
+      String(
+        database.prepare("SELECT payload_json FROM data_sync_outbox WHERE entity_id='manual'").get()?.payload_json,
+      ),
+    );
+    expect(payload).toMatchObject({
+      source: 'manual',
+      timePrecision: 'day',
+      outcome: 'not_passed',
+      bleeding: true,
+      discomfort: null,
+      durationSeconds: null,
+      feeling: null,
+    });
   });
 
   it('queues existing profile records once for the first account sync', async () => {
@@ -165,7 +214,7 @@ describe('SQLite migrations', () => {
     harness.database.exec(`ALTER TABLE data_sync_state DROP COLUMN last_completed_at; PRAGMA user_version = 3;
       INSERT INTO data_sync_state (profile_id, cursor, last_synced_at) VALUES ('local-default', '9', '2026-09-28T00:00:00Z');`);
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(5);
+    expect(getUserVersion(harness.database)).toBe(6);
     expect(harness.database.prepare('SELECT * FROM data_sync_state').get()).toMatchObject({
       cursor: '9',
       last_synced_at: '2026-09-28T00:00:00Z',

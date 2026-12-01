@@ -109,7 +109,8 @@ struct WatchTrainingSession: Codable {
     phaseElapsed += value
   }
   mutating func sample(
-    at date: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    at date: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+    onInterruptedContraction: () -> Void = {}
   ) {
     guard !isPaused, !isFinished else { return }
     let delay = delta(uptime)
@@ -120,7 +121,10 @@ struct WatchTrainingSession: Codable {
     if delay > remaining + 0.25 {
       runningSince = nil
       interrupted = true
-      if phase == .hold { contractionComplete = false }
+      if phase == .hold {
+        contractionComplete = false
+        onInterruptedContraction()
+      }
       return
     }
     guard delay >= remaining else { return }

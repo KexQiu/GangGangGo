@@ -17,9 +17,17 @@ import {
   deleteToiletSignalPreset,
   deleteToiletSession,
   getToiletSession,
+  insertToiletSession,
   updateToiletSession,
 } from '../../../storage/repositories/toiletRepository';
-import { createToiletRecordDraft } from '../toiletRecordLogic';
+import {
+  applyToiletRecordEdits,
+  createToiletRecordDraft,
+  emptyToiletRecordDraft,
+  getEditableToiletRecordDraft,
+} from '../toiletRecordLogic';
+import { readObservationTime } from '../manualObservationTime';
+import { getTodayToiletSessionCount } from '../toiletStore';
 import { useToiletTimerSessionStore } from '../toiletTimerSessionStore';
 import {
   discardPendingToiletRecord,
@@ -118,6 +126,38 @@ function switchToB() {
 }
 
 describe('toilet drafts and record correction', () => {
+  it('preserves untouched legacy defaults and only upgrades actively confirmed fields', async () => {
+    const initial = await finish();
+    const oldRecord = { ...initial.record, source: undefined, feeling: 'normal', bleeding: false, discomfort: false };
+    database
+      .prepare('UPDATE toilet_record_drafts SET record_json = ? WHERE id = ?')
+      .run(JSON.stringify(oldRecord), timer.id);
+    const original = (await getPendingToiletRecord(timer.id))!;
+    const baseline = getEditableToiletRecordDraft(original.record);
+    expect(baseline).toMatchObject({ feeling: null, bleeding: null, discomfort: null });
+    await updatePendingToiletRecord(original, { ...baseline, bleeding: true });
+    expect((await getPendingToiletRecord(timer.id))?.record).toMatchObject({
+      source: 'timer',
+      feeling: null,
+      bleeding: true,
+      discomfort: null,
+    });
+    await updatePendingToiletRecord(original, baseline);
+    const restored = (await getPendingToiletRecord(timer.id))!;
+    expect(restored.record).toEqual(original.record);
+    await savePendingToiletRecord(restored, baseline);
+    const saved = (await getToiletSession(timer.id))!;
+    expect(saved.source).toBeUndefined();
+    expect(saved).toMatchObject({ feeling: 'normal', bleeding: false, discomfort: false });
+    const edited = applyToiletRecordEdits(saved, { ...getEditableToiletRecordDraft(saved), bleeding: false });
+    await updateToiletSession(edited, { original: saved });
+    expect(await getToiletSession(timer.id)).toMatchObject({
+      source: 'timer',
+      feeling: null,
+      bleeding: false,
+      discomfort: null,
+    });
+  });
   it('keeps a newer record when an open editor saves or deletes a stale copy', async () => {
     const entry = await finish();
     await savePendingToiletRecord(entry, createToiletRecordDraft(entry.record));
@@ -160,6 +200,11 @@ describe('toilet drafts and record correction', () => {
       startedAt: timer.startedAt,
       endedAt: endedAt.toISOString(),
       durationSeconds: 240,
+      source: 'timer',
+      outcome: null,
+      feeling: null,
+      bleeding: null,
+      discomfort: null,
     });
     expect(count('toilet_sessions')).toBe(0);
     expect(count('data_sync_outbox')).toBe(0);
@@ -169,6 +214,81 @@ describe('toilet drafts and record correction', () => {
   it('preserves paused time without adding the wait before finishing', async () => {
     useToiletTimerSessionStore.setState({ session: { ...timer, isPaused: true, lastResumedAt: null } });
     expect((await finish()).record.durationSeconds).toBe(90);
+  });
+
+  it('does not count a feeling after saving an untouched timed record', async () => {
+    const draft = await finish();
+    await savePendingToiletRecord(draft, createToiletRecordDraft(draft.record));
+    const { toiletSessions, summary } = await getDailyDataDetails(getLocalDateKey(endedAt));
+    expect(toiletSessions[0]).toMatchObject({
+      feeling: null,
+      outcome: null,
+      bleeding: null,
+      discomfort: null,
+      durationSeconds: 240,
+    });
+    expect(summary.toilet.feelingCounts).toEqual({});
+  });
+
+  it('moves an untimed observation between days and keeps its unanswered fields in the outbox', async () => {
+    const originalTime = readObservationTime({ date: '2026-09-27', time: '' });
+    const original = {
+      ...emptyToiletRecordDraft(null),
+      id: 'manual-observation',
+      source: 'manual' as const,
+      localDate: '2026-09-27',
+      timePrecision: 'day' as const,
+      startedAt: originalTime,
+      endedAt: originalTime,
+      outcome: 'not_passed' as const,
+      bleeding: true,
+    };
+    await insertToiletSession(original);
+    expect(await getToiletSession(original.id)).toMatchObject({ localDate: '2026-09-27', timePrecision: 'day' });
+    // 在另一时区，排序锚点可能落在另一日；手表应按用户记录的日期计数。
+    expect(getTodayToiletSessionCount([{ ...original, endedAt: endedAt.toISOString() }], endedAt)).toBe(0);
+    const correctedTime = readObservationTime({ date: '2026-09-28', time: '09:30' });
+    await updateToiletSession(
+      {
+        ...original,
+        localDate: '2026-09-28',
+        timePrecision: 'minute',
+        startedAt: correctedTime,
+        endedAt: correctedTime,
+      },
+      { original },
+    );
+    const oldDay = await getDailyDataDetails('2026-09-27');
+    const newDay = await getDailyDataDetails('2026-09-28');
+    expect(oldDay.toiletSessions).toHaveLength(0);
+    expect(oldDay.summary.toilet.sessionCount).toBe(0);
+    expect(newDay.toiletSessions).toHaveLength(1);
+    expect(newDay.toiletSessions[0]).toMatchObject({
+      id: original.id,
+      source: 'manual',
+      bleeding: true,
+      discomfort: null,
+      outcome: 'not_passed',
+      feeling: null,
+      endedAt: correctedTime,
+      durationSeconds: null,
+    });
+    expect(newDay.summary.toilet).toMatchObject({
+      feelingCounts: {},
+      sessionCount: 1,
+      maxDurationSeconds: null,
+      totalDurationSeconds: null,
+    });
+    const queued = database.prepare('SELECT payload_json FROM data_sync_outbox ORDER BY sequence DESC LIMIT 1').get();
+    expect(JSON.parse(String(queued?.payload_json))).toMatchObject({
+      localDate: '2026-09-28',
+      endedAt: correctedTime,
+      timePrecision: 'minute',
+      source: 'manual',
+      outcome: 'not_passed',
+      durationSeconds: null,
+    });
+    await expect(updateToiletSession({ ...original, bleeding: false }, { original })).rejects.toThrow('在别处改动');
   });
 
   it('keeps the active timer if creating the draft fails', async () => {

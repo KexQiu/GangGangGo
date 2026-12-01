@@ -273,16 +273,19 @@ async function applyRemoteChange(
   if (change.entityType === 'toilet_session') {
     const payload = change.payload as ToiletSessionSyncPayload;
     await db.runAsync(
-      `INSERT INTO toilet_sessions (id, profile_id, started_at, ended_at, duration_seconds, feeling, discomfort, bleeding, stool_shape, stool_color, signals_json, local_date, updated_at, deleted_at, sync_version)
-       VALUES ($id, $profileId, $startedAt, $endedAt, $duration, $feeling, $discomfort, $bleeding, $shape, $color, $signals, $localDate, $updatedAt, NULL, $version)
-       ON CONFLICT(id) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at, duration_seconds = excluded.duration_seconds, feeling = excluded.feeling, discomfort = excluded.discomfort, bleeding = excluded.bleeding, stool_shape = excluded.stool_shape, stool_color = excluded.stool_color, signals_json = excluded.signals_json, local_date = excluded.local_date, updated_at = excluded.updated_at, deleted_at = NULL, sync_version = excluded.sync_version WHERE toilet_sessions.profile_id = excluded.profile_id AND toilet_sessions.sync_version < excluded.sync_version;`,
+      `INSERT INTO toilet_sessions (id, profile_id, started_at, ended_at, duration_seconds, feeling, outcome, source, time_precision, discomfort, bleeding, stool_shape, stool_color, signals_json, local_date, updated_at, deleted_at, sync_version)
+       VALUES ($id, $profileId, $startedAt, $endedAt, $duration, $feeling, $outcome, $source, $timePrecision, $discomfort, $bleeding, $shape, $color, $signals, $localDate, $updatedAt, NULL, $version)
+       ON CONFLICT(id) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at, duration_seconds = excluded.duration_seconds, feeling = excluded.feeling, outcome = excluded.outcome, source = excluded.source, time_precision = excluded.time_precision, discomfort = excluded.discomfort, bleeding = excluded.bleeding, stool_shape = excluded.stool_shape, stool_color = excluded.stool_color, signals_json = excluded.signals_json, local_date = excluded.local_date, updated_at = excluded.updated_at, deleted_at = NULL, sync_version = excluded.sync_version WHERE toilet_sessions.profile_id = excluded.profile_id AND toilet_sessions.sync_version < excluded.sync_version;`,
       {
-        $bleeding: payload.bleeding ? 1 : 0,
+        $bleeding: payload.bleeding === null ? null : Number(payload.bleeding),
         $color: payload.stoolColor,
-        $discomfort: payload.discomfort ? 1 : 0,
+        $discomfort: payload.discomfort === null ? null : Number(payload.discomfort),
         $duration: payload.durationSeconds,
         $endedAt: payload.endedAt,
         $feeling: payload.feeling,
+        $outcome: payload.outcome ?? null,
+        $source: payload.source ?? null,
+        $timePrecision: payload.timePrecision ?? 'minute',
         $id: change.entityId,
         $localDate: payload.localDate,
         $profileId: profileId,
