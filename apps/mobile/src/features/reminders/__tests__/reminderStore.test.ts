@@ -99,6 +99,41 @@ it('retries the unsaved change and only asks for permission after it is saved', 
   expect(mocks.request).toHaveBeenCalledOnce();
   expect(useReminderStore.getState().permissionStatus).toBe('blocked');
 });
+
+it('applies a failed quiet-time adjustment once when retry is pressed twice', async () => {
+  mocks.write.mockRejectedValueOnce(new Error('disk full'));
+  await useReminderStore.getState().updateSettings(({ quietHoursRanges }) => ({
+    quietHoursRanges: shiftQuietRange(quietHoursRanges, 'night', 'start', 15)!,
+  }));
+  const retry = useReminderStore.getState().retrySave!;
+  await Promise.all([retry(), retry()]);
+  expect(useReminderStore.getState().settings.quietHoursRanges[0].start).toBe('22:45');
+  expect(mocks.write).toHaveBeenCalledTimes(2);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+});
+
+it('ignores a retry queued behind a newer reminder interval', async () => {
+  mocks.write.mockRejectedValueOnce(new Error('disk full'));
+  const store = useReminderStore.getState();
+  await store.updateSettings({ sedentaryIntervalMinutes: 45 });
+  const retry = useReminderStore.getState().retrySave!;
+  await Promise.all([store.updateSettings({ sedentaryIntervalMinutes: 90 }), retry()]);
+  expect(useReminderStore.getState().settings.sedentaryIntervalMinutes).toBe(90);
+  expect(mocks.write).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a fresh retry available when storage still fails during a double press', async () => {
+  mocks.write.mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('still full'));
+  await useReminderStore.getState().updateSettings({ sedentaryEnabled: true });
+  const retry = useReminderStore.getState().retrySave!;
+  await Promise.all([retry(), retry()]);
+  expect(useReminderStore.getState().error).toBe('still full');
+  expect(mocks.write).toHaveBeenCalledTimes(2);
+  await useReminderStore.getState().retrySave!();
+  expect(useReminderStore.getState().settings.sedentaryEnabled).toBe(true);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+});
+
 it('serializes quick enable/disable and setting writes so the last plan wins', async () => {
   let release!: () => void;
   mocks.sync.mockImplementationOnce(

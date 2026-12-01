@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { Link2, QrCode } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -12,6 +12,7 @@ import { PageHeader } from '../../../src/components/PageHeader';
 import { Screen } from '../../../src/components/Screen';
 import { useCreateFriendInviteMutation } from '../../../src/features/friends/friendQueries';
 import { routes } from '../../../src/navigation/routes';
+import { useForegroundFocus } from '../../../src/navigation/useForegroundFocus';
 import { useAppTheme } from '../../../src/theme/themeProvider';
 import { useAuthStore } from '../../../src/features/account/authStore';
 import { authSessionContext } from '../../../src/api/sessionContext';
@@ -43,6 +44,10 @@ function InviteCard() {
   const createInvite = inviteMutation.mutate;
   const requested = useRef(false);
   const [feedback, setFeedback] = useState<{ text: string; failed?: boolean } | null>(null);
+  const { isAppActive, isFocused } = useForegroundFocus();
+  const [, refreshExpiry] = useReducer((revision: number) => revision + 1, 0);
+  const expiresAt = invite ? Date.parse(invite.expiresAt) : undefined;
+  const expired = expiresAt !== undefined && expiresAt <= Date.now();
 
   useEffect(() => {
     if (requested.current) return;
@@ -50,10 +55,22 @@ function InviteCard() {
     createInvite();
   }, [createInvite]);
 
+  useEffect(() => {
+    if (!isAppActive || !isFocused || expiresAt === undefined || expired) return;
+    const timer = setTimeout(refreshExpiry, Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expired, expiresAt, isAppActive, isFocused]);
+
+  function getLinkToSend() {
+    if (invite && Date.parse(invite.expiresAt) > Date.now()) return invite.inviteUrl;
+    refreshExpiry();
+  }
+
   async function copyInvite() {
-    if (!invite) return;
+    const url = getLinkToSend();
+    if (!url) return;
     try {
-      if (!(await Clipboard.setStringAsync(invite.inviteUrl))) throw new Error();
+      if (!(await Clipboard.setStringAsync(url))) throw new Error();
       setFeedback({ text: '邀请链接已复制。' });
     } catch {
       setFeedback({ text: '没能复制。可以长按上面的链接，手动复制。', failed: true });
@@ -61,13 +78,12 @@ function InviteCard() {
   }
 
   async function shareInvite() {
-    if (!invite) return;
+    const url = getLinkToSend();
+    if (!url) return;
     setFeedback(null);
     try {
       const message = '加个小提督好友吧。刚加上时，我们都看不到对方的健康记录。';
-      await Share.share(
-        Platform.OS === 'ios' ? { message, url: invite.inviteUrl } : { message: `${message}\n${invite.inviteUrl}` },
-      );
+      await Share.share(Platform.OS === 'ios' ? { message, url } : { message: `${message}\n${url}` });
     } catch {
       setFeedback({ text: '暂时打不开分享面板，可以复制链接发给朋友。', failed: true });
     }
@@ -79,11 +95,28 @@ function InviteCard() {
         <Link2 color={colors.privacy} size={26} strokeWidth={2.4} />
       </View>
       <Text style={styles.title}>
-        {invite ? '好友邀请已准备好' : inviteMutation.isError ? '这次没能生成邀请' : '正在生成邀请…'}
+        {expired
+          ? '这条邀请过期了'
+          : invite
+            ? '好友邀请已准备好'
+            : inviteMutation.isError
+              ? '这次没能生成邀请'
+              : '正在生成邀请…'}
       </Text>
-      {invite ? (
+      {expired ? <Text style={styles.description}>生成一条新邀请，再发给朋友吧。</Text> : null}
+      {invite && !expired ? (
         <>
-          <Text style={styles.description}>让朋友扫码，或把链接发给对方。邀请可用一次，7 天内有效。</Text>
+          <Text style={styles.description}>
+            让朋友扫码，或把链接发给对方。这条邀请只能用一次，
+            {new Date(invite.expiresAt).toLocaleString('zh-CN', {
+              month: 'long',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            })}{' '}
+            到期。
+          </Text>
           <View style={styles.qrPanel}>
             <QRCode backgroundColor="#FFFFFF" color="#1F2A24" size={176} value={invite.inviteUrl} />
           </View>
@@ -109,7 +142,7 @@ function InviteCard() {
           </View>
         </>
       ) : null}
-      {feedback ? (
+      {feedback && !expired ? (
         <Text accessibilityLiveRegion="polite" style={feedback.failed ? styles.error : styles.feedback}>
           {feedback.text}
         </Text>

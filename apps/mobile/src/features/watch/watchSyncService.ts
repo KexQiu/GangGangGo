@@ -2,11 +2,17 @@ import { useTrainingPreferencesStore } from '../training/trainingPreferencesStor
 import { buildWatchTodayState } from './watchStateBuilder';
 import { refreshEntitlementsQuery } from '../account/accountQueryService';
 import { useAuthStore } from '../account/authStore';
-import { addWatchConnectivityEventListener, replyToWatchMessage, sendWatchTodayState } from './watchConnectivity';
+import {
+  addWatchConnectivityEventListener,
+  getWatchConnectivityDebugInfo,
+  getWatchConnectivityStatus,
+  replyToWatchMessage,
+  sendWatchTodayState,
+} from './watchConnectivity';
 import { useWatchDebugStore } from './watchDebugStore';
 import { handleWatchEvent } from './watchEventHandler';
 import { createInvalidWatchPayloadAck, extractWatchEvent } from './watchMessageParser';
-import { type WatchSyncResult, type WatchTodayState } from './watchTypes';
+import type { WatchConnectivityDebugInfo, WatchConnectivityStatus, WatchSyncResult } from './watchTypes';
 
 let eventListenerStarted = false;
 
@@ -20,21 +26,24 @@ export async function syncWatchTodayState(now = new Date(), source = 'auto'): Pr
   return result;
 }
 
-export async function refreshEntitlementsAndSyncWatchTodayState(
-  now = new Date(),
-  source = 'auto',
-): Promise<WatchSyncResult> {
-  const auth = useAuthStore.getState();
-
-  if (auth.accessToken) {
-    await refreshEntitlementsQuery(auth.accessToken);
-  }
-
-  return syncWatchTodayState(now, source);
+export function canSendWatchState(status: WatchConnectivityStatus | null) {
+  return Boolean(status?.isSupported && status.isPaired && status.isWatchAppInstalled);
 }
 
-export function getCurrentWatchTodayState(now = new Date()): WatchTodayState {
-  return buildWatchTodayState(now);
+export async function refreshWatchPage(
+  source: 'watch_page_focus' | 'watch_page_manual',
+  signal: AbortSignal,
+  onConnection: (status: WatchConnectivityStatus | WatchConnectivityDebugInfo) => void,
+) {
+  const status = __DEV__ ? await getWatchConnectivityDebugInfo() : await getWatchConnectivityStatus();
+  if (signal.aborted) return null;
+  onConnection(status);
+  if (!canSendWatchState(status)) return null;
+
+  const { accessToken } = useAuthStore.getState();
+  if (accessToken) await refreshEntitlementsQuery(accessToken);
+  if (signal.aborted) return null;
+  return syncWatchTodayState(new Date(), source);
 }
 
 export function startWatchConnectivityEventListener() {
@@ -55,7 +64,7 @@ async function handleIncomingWatchPayload(payload: unknown) {
 
   if (!useTrainingPreferencesStore.getState().hasHydrated) await useTrainingPreferencesStore.getState().hydrate();
   if (isWatchStateRequest(payload)) {
-    const state = getCurrentWatchTodayState();
+    const state = buildWatchTodayState();
     const stateJson = JSON.stringify(state);
     useWatchDebugStore.getState().recordBuiltState(state);
     const ack = {
@@ -80,7 +89,7 @@ async function handleIncomingWatchPayload(payload: unknown) {
   }
 
   const ack = await handleWatchEvent(event);
-  const state = getCurrentWatchTodayState();
+  const state = buildWatchTodayState();
   const stateJson = JSON.stringify(state);
   const ackWithState = {
     ...ack,

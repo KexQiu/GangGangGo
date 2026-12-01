@@ -79,6 +79,30 @@ export const useReminderStore = create<ReminderState>((set, get) => {
     }
   }
 
+  function updateSettings(update: SettingsUpdate, askPermission = false, retrying?: () => Promise<void>) {
+    return enqueue(async () => {
+      // 等前面的设置写完，再判断这次重试是否还对应当前失败的改动。
+      if (retrying && get().retrySave !== retrying) return false;
+      await loadSettings();
+      const patch = typeof update === 'function' ? update(get().settings) : update;
+      if (!patch) return false;
+      const settings = normalizeReminderSettings({
+        ...get().settings,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      });
+      try {
+        await upsertReminderSettings(settings);
+      } catch (error) {
+        const retry = (): Promise<void> => updateSettings(update, askPermission, retry);
+        set({ retrySave: retry });
+        throw error;
+      }
+      set({ settings, retrySave: null });
+      await sync(askPermission);
+    });
+  }
+
   return {
     ...emptySchedule,
     error: null,
@@ -104,24 +128,6 @@ export const useReminderStore = create<ReminderState>((set, get) => {
         await loadSettings();
         await sync();
       }),
-    updateSettings: (update, askPermission = false) =>
-      enqueue(async () => {
-        await loadSettings();
-        const patch = typeof update === 'function' ? update(get().settings) : update;
-        if (!patch) return false;
-        const settings = normalizeReminderSettings({
-          ...get().settings,
-          ...patch,
-          updatedAt: new Date().toISOString(),
-        });
-        try {
-          await upsertReminderSettings(settings);
-        } catch (error) {
-          set({ retrySave: () => get().updateSettings(update, askPermission) });
-          throw error;
-        }
-        set({ settings, retrySave: null });
-        await sync(askPermission);
-      }),
+    updateSettings,
   };
 });

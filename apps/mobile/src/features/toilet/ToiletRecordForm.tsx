@@ -1,5 +1,5 @@
 import { AlertTriangle, CircleDot, Frown, Pencil, Plus, Smile, Trash2 } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 
 import { AppButton } from '../../components/AppButton';
@@ -25,8 +25,8 @@ import {
 } from './components/ToiletRecordFormFields';
 import { isLongToiletSession, formatToiletDuration } from './toiletLogic';
 import {
-  builtInToiletSignals,
   getToiletRecordGuidance,
+  getToiletSignalOptions,
   MAX_TOILET_SIGNALS_PER_SESSION,
   normalizeToiletSignalLabel,
   toiletStoolColorOptions,
@@ -123,7 +123,7 @@ export function ToiletRecordForm({
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
   const [isDetailSheetVisible, setIsDetailSheetVisible] = useState(false);
-  const availableSignals = useMemo(() => [...builtInToiletSignals, ...customSignals], [customSignals]);
+  const availableSignals = getToiletSignalOptions(customSignals, initialValue.signals, signals);
   const currentDuration = durationSeconds;
   const legacyDefaults = [
     legacyRecord?.feeling === 'normal' && '感受「一般」是预选项',
@@ -232,7 +232,7 @@ export function ToiletRecordForm({
 
   function confirmDeleteCustomSignal(signal: ToiletSignalPreset) {
     const generation = authSessionContext.getGeneration();
-    Alert.alert('移除常用项？', `“${signal.label}”将不再出现在快捷选择中，已有历史记录不会改变。`, [
+    Alert.alert('移除常用项？', `“${signal.label}”会从常用项里移除。已经选进记录的会保留。`, [
       { style: 'cancel', text: '保留' },
       {
         onPress: () => {
@@ -249,7 +249,6 @@ export function ToiletRecordForm({
       await deleteToiletSignalPreset(signal.id, { generation });
       if (!authSessionContext.isGenerationCurrent(generation)) return;
       setCustomSignals((current) => current.filter((item) => item.id !== signal.id));
-      selectSignal(signal, false);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : '常用小信号移除失败');
     }

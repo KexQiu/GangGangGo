@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultTrainingPreferences } from '@xiaotidu/contracts';
 import { authSessionContext } from '../../../api/sessionContext';
-import { buildWatchTodayState } from '../watchStateBuilder';
+import { buildWatchTodayState, getWatchTodayPreview } from '../watchStateBuilder';
+import { nextWatchStateRevision } from '../watchStateRevision';
 const habits = vi.hoisted(() => ({
   hasHydrated: true,
   checkIns: [],
@@ -31,7 +32,7 @@ vi.mock('../../toilet/toiletTimerSessionStore', () => ({
   getActiveToiletTimerElapsedSeconds: () => 0,
   useToiletTimerSessionStore: { getState: () => ({ session: null }) },
 }));
-vi.mock('../watchStateRevision', () => ({ nextWatchStateRevision: () => 1 }));
+vi.mock('../watchStateRevision', () => ({ nextWatchStateRevision: vi.fn(() => 1) }));
 beforeEach(() => {
   state.preferences = createDefaultTrainingPreferences();
   state.hasHydrated = true;
@@ -45,6 +46,15 @@ beforeEach(() => {
     accessToken: 'A',
   });
 });
+it('can show today on the phone without allocating a transfer revision', () => {
+  vi.mocked(nextWatchStateRevision).mockClear();
+  const now = new Date();
+  const preview = getWatchTodayPreview(now);
+  expect(nextWatchStateRevision).not.toHaveBeenCalled();
+  expect(buildWatchTodayState(now)).toEqual({ ...preview, revision: 1 });
+  expect(nextWatchStateRevision).toHaveBeenCalledOnce();
+});
+
 it('sends actual personal parameters and only enables an explicitly chosen target', () => {
   expect(buildWatchTodayState().training).toEqual({ target: null, done: false, completedSets: 1 });
   const preferences = createDefaultTrainingPreferences();

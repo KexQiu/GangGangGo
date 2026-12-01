@@ -18,6 +18,7 @@ import {
   createToiletRecordDraft,
   getEditableToiletRecordDraft,
   getToiletRecordGuidance,
+  getToiletSignalOptions,
   isToiletStoolColor,
   MAX_TOILET_SIGNALS_PER_SESSION,
   normalizeToiletSignalLabel,
@@ -158,5 +159,26 @@ describe('toilet record logic', () => {
     }));
 
     expect(normalizeToiletSignals(signals)).toHaveLength(MAX_TOILET_SIGNALS_PER_SESSION);
+  });
+
+  it('keeps removed shortcuts visible when editing a full historical record, even after deselecting them', () => {
+    const archivedSignals = Array.from({ length: MAX_TOILET_SIGNALS_PER_SESSION }, (_, index) => ({
+      id: `archived-${index}`,
+      label: `旧信号${index}`,
+    }));
+    const activePreset = { id: 'current', label: '现在常用' };
+    expect(getToiletSignalOptions([activePreset], archivedSignals, archivedSignals.slice(1))).toEqual([
+      ...builtInToiletSignals,
+      activePreset,
+      ...archivedSignals,
+    ]);
+    expect(getToiletSignalOptions([activePreset], undefined, [])).toEqual([...builtInToiletSignals, activePreset]);
+  });
+
+  it('keeps the recorded label when the same shortcut is present and a selected signal when its shortcut is removed', () => {
+    const saved = { id: 'label-1', label: '当时用的名称' };
+    const selected = { id: 'label-2', label: '这次刚选的' };
+    const options = getToiletSignalOptions([{ id: saved.id, label: '新的名称' }], [saved], [saved, selected]);
+    expect(options).toEqual([...builtInToiletSignals, saved, selected]);
   });
 });

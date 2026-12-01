@@ -14,6 +14,10 @@ import { type WatchTodayState } from './watchTypes';
 import { nextWatchStateRevision } from './watchStateRevision';
 
 export function buildWatchTodayState(now = new Date()): WatchTodayState {
+  return { ...getWatchTodayPreview(now), revision: nextWatchStateRevision() };
+}
+
+export function getWatchTodayPreview(now = new Date()): Omit<WatchTodayState, 'revision'> {
   const date = getLocalDateKey(now);
   const preferences = useTrainingPreferencesStore.getState().preferences;
   const trainingTarget = preferences.dailyTarget;
@@ -39,7 +43,6 @@ export function buildWatchTodayState(now = new Date()): WatchTodayState {
 
   return {
     schemaVersion: 6,
-    revision: nextWatchStateRevision(),
     account: {
       isLoggedIn,
       owner: isLoggedIn && owner ? { userId: owner.userId, profileId: owner.profileId } : null,

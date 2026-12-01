@@ -53,6 +53,19 @@ export const builtInToiletSignals: ToiletSignal[] = [
   { id: 'builtin-frequency-change', label: '次数变化' },
 ];
 
+export function getToiletSignalOptions(
+  presets: ToiletSignal[],
+  initialSignals: ToiletSignal[] | undefined,
+  selectedSignals: ToiletSignal[],
+): ToiletSignal[] {
+  const options = new Map<string, ToiletSignal>();
+  // 常用项保持原顺序；编辑旧记录时，显示当时保存的名称。
+  for (const signal of [...builtInToiletSignals, ...presets, ...(initialSignals ?? []), ...selectedSignals]) {
+    options.set(signal.id, signal);
+  }
+  return Array.from(options.values());
+}
+
 const toiletStoolShapes = new Set<ToiletStoolShape>(toiletStoolShapeOptions.map((option) => option.value));
 const toiletStoolColors = new Set<ToiletStoolColor>(['normal', 'attention']);
 const toiletStoolColorLabels: Record<ToiletStoolColor, string> = {
