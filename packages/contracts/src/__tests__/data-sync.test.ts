@@ -6,6 +6,7 @@ import {
   dataSyncMutationSchema,
   dataSyncPushRequestSchema,
   friendHabitDataSchema,
+  friendToiletDataSchema,
   habitCheckInSyncPayloadSchema,
   toiletSessionSyncPayloadSchema,
 } from '../index.js';
@@ -108,6 +109,42 @@ describe('full data sync contracts', () => {
         training: { completedRepetitions: 12, completedSessionCount: 1, sessionCount: 1, totalDurationSeconds: 120 },
       }).success,
     ).toBe(true);
+  });
+
+  it('calculates daily totals consistently for partial training and custom signal labels', () => {
+    const toilet = { bleeding: false, discomfort: false, feeling: 'normal' };
+    const summary = buildDailyActivitySummary(
+      '2026-07-21',
+      [{ durationSeconds: 15, completedRepetitions: 2, isCompleted: false }],
+      { bowel: 'not_today', water: 'low', movement: null, fiber: null },
+      [
+        { ...toilet, durationSeconds: 301, signals: [{ label: 'constructor' }] },
+        { ...toilet, durationSeconds: 600, signals: [{ label: 'constructor' }, { label: '__proto__' }] },
+      ],
+    );
+    const detailed = { ...summary.toilet, level: 'detailed', toiletRecorded: true };
+    const shared = friendToiletDataSchema.parse(detailed);
+    if (shared.level !== 'detailed') throw new Error('Expected detailed toilet data');
+    for (const counts of [dailyActivitySummarySchema.parse(summary).toilet.signalCounts, shared.signalCounts]) {
+      expect(Object.entries(counts)).toEqual([
+        ['constructor', 2],
+        ['__proto__', 1],
+      ]);
+    }
+    expect(
+      friendToiletDataSchema.safeParse({ ...detailed, signalCounts: Object.fromEntries([['__proto__', -1]]) }).success,
+    ).toBe(false);
+    expect(summary).toMatchObject({
+      habit: { bowel: 'not_today', completionCount: 2 },
+      training: { sessionCount: 1, completedSessionCount: 0, completedRepetitions: 2 },
+      toilet: {
+        attentionCount: 2,
+        longSessionCount: 1,
+        medianDurationSeconds: 451,
+        maxDurationSeconds: 600,
+        totalDurationSeconds: 901,
+      },
+    });
   });
 
   it('keeps an unreported feeling and untimed observation out of feeling and duration statistics', () => {

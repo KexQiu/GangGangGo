@@ -144,6 +144,24 @@ describeWithDatabase('postgres friend and data sync integration', () => {
       sessionCount: 1,
       level: 'detailed',
     });
+    const privateOwner = await createIntegrationUser(client, createdUserIds, 'private-owner');
+    await friendService.acceptInvite(viewer, (await friendService.createInvite(privateOwner)).token);
+    const { friends } = await friendService.listFriends(viewer);
+    expect(friends).toHaveLength(2);
+    const listedOwner = friends.find((item) => item.friend.id === owner.id);
+    expect(listedOwner?.dataPreview.trainingRecorded).toBe(true);
+    expect((await friendService.getFriend(viewer, owner.id)).friend).toMatchObject({
+      ...listedOwner,
+      friendSettings: { historyDays: 7, trainingLevel: 'detailed' },
+      mySettings: { trainingLevel: 'none' },
+    });
+    expect((await friendService.getFriend(viewer, privateOwner.id)).friend).toMatchObject({
+      friend: { id: privateOwner.id },
+      dataPreview: { trainingRecorded: null },
+      friendSettings: { historyDays: 1, trainingLevel: 'none' },
+    });
+    await friendService.deleteFriend(privateOwner, viewer.id);
+    await expect(friendService.getFriend(viewer, privateOwner.id)).rejects.toMatchObject({ code: 'not_found' });
 
     const event = await friendService.sendNudge(viewer, owner.id, { type: 'move' });
     const ack = await friendService.ackNudge(owner, event.id, 'received');
@@ -300,5 +318,62 @@ describeWithDatabase('postgres friend and data sync integration', () => {
     expect(timedResult.changes.map((change) => change.payload)).toEqual([timedManual]);
     expect((await friends.listEvents(viewer, owner.id, { limit: 30 })).events).toEqual([]);
     expect(sendToUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps one shared event, notification, and daily record when an acknowledged write is replayed', async () => {
+    const owner = await createIntegrationUser(client, createdUserIds, 'replay-owner');
+    const viewer = await createIntegrationUser(client, createdUserIds, 'replay-viewer');
+    const sendToUser = vi.fn().mockResolvedValue(undefined);
+    const friends = createDrizzleFriendService(client.db, { pushNotificationService: { sendToUser } });
+    const sync = createDrizzleDataSyncService(client.db, { friendService: friends });
+    await friends.acceptInvite(viewer, (await friends.createInvite(owner)).token);
+    await friends.updateSettings(owner, viewer.id, {
+      historyDays: 7,
+      notifyFriendOnToiletEnd: true,
+      toiletLevel: 'detailed',
+    });
+    await friends.updateSettings(viewer, owner.id, { allowToiletEndNotificationsFromFriend: true });
+
+    const now = new Date();
+    const date = dateKeyInTimezone(owner.timezone, now);
+    const payload: ToiletSessionSyncPayload = {
+      bleeding: false,
+      discomfort: false,
+      durationSeconds: 601,
+      endedAt: now.toISOString(),
+      startedAt: new Date(now.getTime() - 601_000).toISOString(),
+      localDate: date,
+      feeling: 'normal',
+      stoolColor: null,
+      stoolShape: null,
+      signals: [],
+    };
+    const mutation: DataSyncMutation = {
+      changedAt: payload.endedAt,
+      entityId: randomUUID(),
+      entityType: 'toilet_session',
+      mutationId: randomUUID(),
+      operation: 'upsert',
+      payload,
+    };
+    const first = await sync.push(owner, [mutation], owner.timezone);
+    expect(await sync.push(owner, [mutation], owner.timezone)).toEqual(first);
+
+    expect((await sync.pull(owner, '0')).changes).toEqual(first.changes);
+    expect(sendToUser).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userId: viewer.id }));
+    expect((await friends.listEvents(viewer, owner.id, { limit: 30 })).events).toMatchObject([
+      { kind: 'toilet_finished' },
+    ]);
+    const shared = await friends.getFriendData(viewer, owner.id);
+    // This older timer payload used to preselect “normal” without an explicit choice.
+    expect(shared.days.find((day) => day.date === date)?.toilet).toHaveProperty('feelingCounts', {});
+    expect(shared.days.find((day) => day.date === date)?.toilet).toMatchObject({
+      level: 'detailed',
+      longSessionCount: 1,
+      maxDurationSeconds: 601,
+      medianDurationSeconds: 601,
+      sessionCount: 1,
+      totalDurationSeconds: 601,
+    });
   });
 });

@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
 import type { DataSyncMutation } from '@xiaotidu/contracts';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 import type { DatabaseClient } from '../db/client.js';
+import { dailyActivitySummaries } from '../db/schema.js';
 import { createDrizzleDataSyncService } from '../modules/dataSync/dataSyncService.js';
 import {
   cleanupIntegrationUsers,
   createIntegrationDatabaseClient,
   createIntegrationUser,
+  createQueryCounter,
   describeWithDatabase,
 } from './postgresTestUtils.js';
 
@@ -20,7 +23,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function mutation(daysAgo: number): DataSyncMutation {
+function mutation(daysAgo: number): Extract<DataSyncMutation, { operation: 'upsert' }> {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() - daysAgo);
   return {
@@ -62,12 +65,34 @@ function holdCommit(client: DatabaseClient, rollback = false) {
 
 describeWithDatabase('postgres sync cursor under concurrent commits', () => {
   let observer: DatabaseClient;
+  const queries = createQueryCounter();
   const userIds: string[] = [];
   beforeAll(() => {
-    observer = createIntegrationDatabaseClient();
+    observer = createIntegrationDatabaseClient(queries);
   });
   afterAll(async () => {
     await cleanupIntegrationUsers(observer, userIds);
+  });
+
+  it('rebuilds source and destination dates of a moved record with one summary write', async () => {
+    const owner = await createIntegrationUser(observer, userIds, 'summary-move');
+    const service = createDrizzleDataSyncService(observer.db);
+    const original = mutation(3);
+    await service.push(owner, [original], 'UTC');
+
+    queries.reset();
+    const moved = { ...mutation(2), entityId: original.entityId };
+    await service.push(owner, [moved, mutation(1)], 'UTC');
+    const statements = queries.queries();
+    expect(statements.filter((query) => query.startsWith('insert into "daily_activity_summaries"'))).toHaveLength(1);
+    expect(statements.filter((query) => query.includes('"local_date" in ('))).toHaveLength(3);
+
+    const summaries = await observer.db
+      .select({ summary: dailyActivitySummaries.summary })
+      .from(dailyActivitySummaries)
+      .where(eq(dailyActivitySummaries.userId, owner.id))
+      .orderBy(asc(dailyActivitySummaries.localDate));
+    expect(summaries.map(({ summary }) => summary.training.sessionCount)).toEqual([0, 1, 1]);
   });
 
   it.each([false, true])(

@@ -1,3 +1,4 @@
+import { ApiClientError } from '../../api/transport';
 import type { SyncTaskResult } from './syncTaskResult';
 
 export type SyncReason =
@@ -29,6 +30,9 @@ type AuthChange = {
 type Unsubscribe = () => void;
 type SyncTask = () => Promise<SyncTaskResult>;
 
+const initialDataRetryDelayMs = 5_000;
+const maxDataRetryDelayMs = 60_000;
+
 export type SyncCoordinatorDependencies = {
   debounceMs?: number;
   getAppState: () => SyncAppState;
@@ -53,6 +57,8 @@ export class SyncCoordinator {
   private statusListeners = new Set<(statuses: SyncTaskStatuses) => void>();
   private taskStatuses = createInitialTaskStatuses();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private dataRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  private dataRetryDelayMs = initialDataRetryDelayMs;
   private unsubscribers: Unsubscribe[] = [];
 
   constructor(private readonly dependencies: SyncCoordinatorDependencies) {
@@ -76,6 +82,7 @@ export class SyncCoordinator {
         const wasInactive = this.appState !== 'active';
         this.appState = nextState;
         if (wasInactive && nextState === 'active') this.schedule('app_foreground', true);
+        if (nextState !== 'active') this.clearDataRetry();
       }),
     );
     this.schedule('app_boot', true);
@@ -87,6 +94,7 @@ export class SyncCoordinator {
     this.currentRun = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.clearDataRetry();
     this.pendingReasons.clear();
     this.pendingTaskRetries.clear();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
@@ -185,6 +193,7 @@ export class SyncCoordinator {
 
   private async runTrackedTask(taskName: SyncTaskName, task: SyncTask, epoch: number) {
     if (!this.isCurrent(epoch)) return;
+    if (taskName === 'data') this.clearDataRetry(false);
     this.updateTaskStatus(taskName, {
       ...this.taskStatuses[taskName],
       phase: 'running',
@@ -200,6 +209,11 @@ export class SyncCoordinator {
         skipReason: result.outcome === 'skipped' ? result.reason : null,
         phase: result.outcome === 'success' ? 'success' : 'skipped',
       });
+      if (taskName === 'data') {
+        this.clearDataRetry();
+        // The initial Watch push can precede the pull and store hydration.
+        if (result.outcome === 'success') this.retryTask('watch');
+      }
       return result;
     } catch (error) {
       if (!this.isCurrent(epoch)) return;
@@ -210,8 +224,30 @@ export class SyncCoordinator {
         skipReason: null,
         phase: 'error',
       });
+      if (taskName === 'data') {
+        if (error instanceof ApiClientError && (error.code === 'network_error' || error.code === 'timeout')) {
+          this.scheduleDataRetry(epoch);
+        } else {
+          this.clearDataRetry();
+        }
+      }
       throw error;
     }
+  }
+
+  private scheduleDataRetry(epoch: number) {
+    if (!this.isCurrent(epoch) || this.appState !== 'active') return;
+    this.dataRetryTimer = setTimeout(() => {
+      this.dataRetryTimer = undefined;
+      if (this.isCurrent(epoch) && this.appState === 'active') this.retryTask('data');
+    }, this.dataRetryDelayMs);
+    this.dataRetryDelayMs = Math.min(this.dataRetryDelayMs * 2, maxDataRetryDelayMs);
+  }
+
+  private clearDataRetry(resetDelay = true) {
+    clearTimeout(this.dataRetryTimer);
+    this.dataRetryTimer = undefined;
+    if (resetDelay) this.dataRetryDelayMs = initialDataRetryDelayMs;
   }
 
   private isCurrent(epoch: number) {
@@ -224,6 +260,7 @@ export class SyncCoordinator {
     this.sessionKey = next;
     this.epoch += 1;
     this.currentRun = null;
+    this.clearDataRetry();
     this.pendingTaskRetries.clear();
     this.taskStatuses = createInitialTaskStatuses();
     this.notifyStatusListeners();

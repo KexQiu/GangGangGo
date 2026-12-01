@@ -91,6 +91,7 @@ export class ApiTransport {
     const abortFromParent = () => controller.abort();
     options.signal?.addEventListener('abort', abortFromParent, { once: true });
     let response: Response;
+    let text: string;
 
     try {
       const baseUrl = typeof this.options.baseUrl === 'function' ? this.options.baseUrl() : this.options.baseUrl;
@@ -104,6 +105,7 @@ export class ApiTransport {
         method: options.method ?? 'GET',
         signal: controller.signal,
       });
+      text = await response.text();
     } catch {
       if (session) this.sessions.assertCurrent(session);
       const method = options.method ?? 'GET';
@@ -122,8 +124,6 @@ export class ApiTransport {
       options.signal?.removeEventListener('abort', abortFromParent);
     }
 
-    if (session) this.sessions.assertCurrent(session);
-    const text = await response.text();
     if (session) this.sessions.assertCurrent(session);
     if (options.signal?.aborted) throw new ApiClientError(0, 'cancelled', '请求已取消。');
     let parsed: unknown;

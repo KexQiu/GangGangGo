@@ -45,6 +45,12 @@ struct WatchSessionManagerTestMain {
     let manager = WatchSessionManager(
       connectivityClient: client, eventQueue: queue, stateStore: WatchStateStore(state: state))
     client.isReadyToSend = true
+    var expiredRecord = makeRecord()
+    expiredRecord.endedAt = "2000-01-01T00:00:00.000Z"
+    let expiredId = await manager.sendTrainingFinished(owner: state.account.owner!, record: expiredRecord)
+    try expect(expiredId == nil && manager.lastError?.contains("24 小时") == true,
+      "the caller must retain its draft and see the reason when the queue cannot accept it")
+    try expect(client.sentEvents.isEmpty, "a failed enqueue must not start a delivery")
     let id = await manager.sendTrainingFinished(owner: state.account.owner!, record: makeRecord())!
     try await waitFor { client.sentEvents.count == 1 }
     try expect(await queue.snapshot().count == 1, "live delivery must persist before sending")
@@ -119,6 +125,7 @@ struct WatchSessionManagerTestMain {
     try await Task.sleep(for: .milliseconds(20))
     try expect(restored.todayState == newer, "snapshot ordering must survive restart")
     try await testHabitSelections(state)
+    try await testReconnect(state, stateJSON: String(decoding: data, as: UTF8.self))
     print("Watch session manager tests passed (mock transport)")
   }
 
@@ -144,6 +151,37 @@ struct WatchSessionManagerTestMain {
     try expect(await queue.snapshot().habitTargets == [target], "double tap must leave one pending choice")
     try expect(manager.todayState.habits.bowelDone, "pending clear must not erase confirmed phone state")
     try expect(manager.pendingHabitTargets.contains(target), "mark the edited item as pending")
+  }
+
+  @MainActor
+  private static func testReconnect(_ state: WatchTodayState, stateJSON: String) async throws {
+    let suite = "com.kex.xiaotidu.reconnect-tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let queue = WatchOfflineEventQueue(defaults: defaults)
+    let client = WatchConnectivityClient()
+    client.stateJSON = stateJSON
+    client.isReadyToSend = true
+    let manager = WatchSessionManager(
+      connectivityClient: client, eventQueue: queue, stateStore: WatchStateStore(state: state))
+    let id = await manager.sendTrainingFinished(owner: state.account.owner!, record: makeRecord())!
+    try await waitFor { client.sentEvents.count == 1 }
+
+    client.isReadyToSend = false
+    client.onReachabilityChanged?(false)
+    try await waitFor { !manager.isReachable }
+    client.sentEvents[0].1(.failure(NSError(domain: "test", code: 1)))
+    try await waitFor { manager.lastError != nil }
+    try expect(await queue.snapshot().count == 1, "a connection loss must retain the event")
+
+    client.isReadyToSend = true
+    client.onReachabilityChanged?(true)
+    try await waitFor { client.sentEvents.count == 2 }
+    let replayed = client.sentEvents[1].0["event"] as? [String: Any]
+    try expect(replayed?["id"] as? String == id, "reconnect must replay the same event ID")
+    client.sentEvents[1].1(.success(["eventId": id, "status": "duplicate"]))
+    try await waitFor { manager.pendingEventCount == 0 }
+    try expect(await queue.snapshot().count == 0, "duplicate ACK must retire the reconnected event")
   }
 
   private static func makeRecord() -> WatchTrainingRecord {

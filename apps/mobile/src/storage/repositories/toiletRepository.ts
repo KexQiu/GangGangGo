@@ -9,7 +9,7 @@ import {
 } from '../../features/toilet/toiletRecordLogic';
 import { type ToiletFeeling, type ToiletSession, type ToiletSignalPreset } from '../../features/toilet/toiletTypes';
 import { getLocalDateKey } from '../../features/habits/habitLogic';
-import { rebuildDailySummary } from '../../features/data/dailyData';
+import { rebuildDailySummaries, rebuildDailySummary } from '../../features/data/dailyData';
 import { enqueueDataMutation } from '../dataSyncOutbox';
 import { getActiveLocalProfileId } from '../localDataProfile';
 import { initializeDatabase } from '../db';
@@ -230,8 +230,7 @@ export async function updateToiletSession(
       db,
       profileId,
     );
-    await rebuildDailySummary(previousDate, db, profileId);
-    if (previousDate !== localDate) await rebuildDailySummary(localDate, db, profileId);
+    await rebuildDailySummaries([previousDate, localDate], db, profileId);
   });
 }
 

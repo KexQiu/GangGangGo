@@ -57,7 +57,10 @@ struct WatchTrainingView: View {
               Button(record.feedback == "reported" ? "保留不适反馈并保存" : "跳过并保存") {
                 Task { await saveRecord() }
               }
-              if let error { Text(error).font(.caption2).foregroundStyle(.orange) }
+              if let error {
+                Text(error).font(.caption2).foregroundStyle(.orange)
+                Button("放弃草稿", role: .destructive) { showingCancelConfirmation = true }
+              }
               if !session.todayState.canUseActions { Text("请在手机恢复原账号权限后保存。草稿已保留。").font(.caption2) }
             }.disabled(saving).padding()
           }
@@ -80,19 +83,24 @@ struct WatchTrainingView: View {
     .navigationTitle("菊花抬")
     .navigationBarBackButtonHidden(trainingSession?.record == nil && trainingSession != nil)
     .confirmationDialog(
-      "结束这次练习？", isPresented: $showingCancelConfirmation, titleVisibility: .visible
+      trainingSession?.record == nil ? "结束这次练习？" : "放弃这份未同步的草稿？",
+      isPresented: $showingCancelConfirmation, titleVisibility: .visible
     ) {
-      Button("结束并记录") {
-        finishTraining(
-          reason: trainingSession.map(isStale) == true ? "interrupted" : "user_stopped")
+      if trainingSession?.record == nil {
+        Button("结束并记录") {
+          finishTraining(
+            reason: trainingSession.map(isStale) == true ? "interrupted" : "user_stopped")
+        }
       }
-      Button("放弃记录", role: .destructive) {
-        if let current = trainingSession { WatchTrainingDraftStore.clear(current.owner) }
+      Button(trainingSession?.record == nil ? "放弃记录" : "放弃草稿", role: .destructive) {
+        guard let current = trainingSession, current.owner == session.todayState.account.owner else { return }
+        WatchTrainingDraftStore.clear(current.owner)
         trainingSession = nil
+        error = nil
       }
-      Button("保持暂停", role: .cancel) {}
+      Button(trainingSession?.record == nil ? "保持暂停" : "保留草稿", role: .cancel) {}
     } message: {
-      Text("已停止计时，请充分放松。可以保留已完成记录。")
+      Text(trainingSession?.record == nil ? "已停止计时，请充分放松。可以保留已完成记录。" : "放弃后无法恢复这份训练记录。")
     }
     .onAppear { restoreTraining() }
     .onDisappear {
@@ -104,6 +112,8 @@ struct WatchTrainingView: View {
     }
     .onChange(of: session.todayState.account.owner) { _, _ in
       pauseTraining()
+      showingCancelConfirmation = false
+      error = nil
       trainingSession = nil
       completedRecord = nil
       restoreTraining()
@@ -209,7 +219,8 @@ struct WatchTrainingView: View {
     persist()
     guard let eventId = await session.sendTrainingFinished(owner: current.owner, record: record)
     else {
-      error = "草稿还在手表上。用原来的账号恢复手表操作后，再保存一次。"
+      guard current.owner == session.todayState.account.owner else { return }
+      error = session.lastError ?? "草稿还在手表上，请稍后重试。"
       return
     }
     WatchTrainingDraftStore.clear(current.owner)

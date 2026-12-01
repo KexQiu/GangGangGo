@@ -7,7 +7,8 @@ import { runMigrations } from '../../../storage/migrations';
 import { bindActiveLocalProfileToUser, restoreLocalProfile } from '../../../storage/localDataProfile';
 import { syncCompleteHealthData } from '../fullDataSync';
 import { readDataSyncOverview } from '../../../storage/dataSyncOutbox';
-import { getDailyDataDetails } from '../../data/dailyData';
+import { insertToiletSession } from '../../../storage/repositories/toiletRepository';
+import { getDailyDataDetails, listDailyActivitySummaries, rebuildDailySummary } from '../../data/dailyData';
 
 const mocks = vi.hoisted(() => ({
   db: vi.fn(),
@@ -55,6 +56,51 @@ beforeEach(async () => {
 afterEach(() => database.close());
 
 describe('complete sync session boundaries with SQLite', () => {
+  it('never publishes a day or its summary from a transaction that rolls back', async () => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const write = authSessionContext.runExclusive(authSessionContext.getGeneration(), () =>
+      adapter.withTransactionAsync(async () => {
+        database
+          .prepare('INSERT INTO habit_checkins (profile_id, date, water, updated_at) VALUES (?, ?, ?, ?)')
+          .run('profile-A', date, 'low', timestamp);
+        await rebuildDailySummary(date, adapter as unknown as SQLiteDatabase, 'profile-A');
+        entered.resolve();
+        await release.promise;
+        throw new Error('rolled back');
+      }),
+    );
+    const rollback = expect(write).rejects.toThrow('rolled back');
+    await entered.promise;
+    const reading = Promise.all([getDailyDataDetails(date), listDailyActivitySummaries(1, new Date(2026, 8, 28, 12))]);
+    setImmediate(() => release.resolve());
+    const [details, summaries] = await reading;
+    await rollback;
+    expect(details.summary.habit.water).toBeNull();
+    expect(summaries[0]?.habit.water).toBeNull();
+  });
+
+  it('rejects a day detail read when the account changes before the read finishes', async () => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const read = adapter.getAllAsync.getMockImplementation()!;
+    adapter.getAllAsync.mockImplementationOnce(async (sql, params) => {
+      entered.resolve();
+      await release.promise;
+      return read(sql, params);
+    });
+    const details = getDailyDataDetails(date);
+    await entered.promise;
+    const generation = authSessionContext.beginTransition();
+    const switchProfile = authSessionContext.runExclusive(generation, async () => {
+      await restoreLocalProfile('profile-B', 'B', () => authSessionContext.assertGeneration(generation));
+      authSessionContext.activate({ generation, userId: 'B', profileId: 'profile-B', accessToken: 'B' });
+    });
+    release.resolve();
+    await expect(details).rejects.toMatchObject({ code: 'session_changed' });
+    await switchProfile;
+    expect(activeProfile()).toBe('profile-B');
+  });
   it('keeps a downloaded no-bowel-movement record distinct from a missing or difficult record', async () => {
     mocks.pull.mockResolvedValue({
       changes: [
@@ -113,6 +159,7 @@ describe('complete sync session boundaries with SQLite', () => {
       startedAt: timestamp,
       endedAt: timestamp,
       localDate: date,
+      timePrecision: 'day',
       durationSeconds: null,
       source: 'manual',
       outcome: 'not_passed',
@@ -140,6 +187,8 @@ describe('complete sync session boundaries with SQLite', () => {
     await syncCompleteHealthData();
     const details = await getDailyDataDetails(date);
     expect(details.toiletSessions[0]).toMatchObject({
+      localDate: date,
+      timePrecision: 'day',
       source: 'manual',
       outcome: 'not_passed',
       feeling: null,
@@ -154,6 +203,72 @@ describe('complete sync session boundaries with SQLite', () => {
       feelingCounts: {},
       attentionCount: 1,
     });
+
+    // The UTC timestamp is on the 28th, but the corrected local calendar day is the 29th.
+    const movedDate = '2026-09-29';
+    const movedAt = '2026-09-28T14:00:00.000Z';
+    mocks.pull.mockResolvedValueOnce({
+      ...pullResponse(),
+      changes: [
+        {
+          entityType: 'toilet_session',
+          entityId: 'manual',
+          operation: 'upsert',
+          payload: { ...visit, localDate: movedDate, startedAt: movedAt, endedAt: movedAt, signals: [] },
+          serverUpdatedAt: timestamp,
+          version: 2,
+        },
+      ],
+      nextCursor: '2',
+    } satisfies DataSyncPullResponse);
+    await syncCompleteHealthData();
+    expect((await getDailyDataDetails(date)).toiletSessions).toEqual([]);
+    expect((await getDailyDataDetails(movedDate)).toiletSessions[0]).toMatchObject({
+      localDate: movedDate,
+      timePrecision: 'day',
+      durationSeconds: null,
+    });
+    const cached = await listDailyActivitySummaries(2, new Date(2026, 8, 29, 12));
+    expect(cached.map((day) => [day.date, day.toilet.sessionCount, day.toilet.totalDurationSeconds])).toEqual([
+      [date, 0, 0],
+      [movedDate, 1, null],
+    ]);
+  });
+
+  it('reuses the pending mutation after a lost ACK and counts the record once across push and pull', async () => {
+    const endedAt = new Date(2026, 8, 28, 12).toISOString();
+    await insertToiletSession({
+      id: 'toilet-lost-ack',
+      startedAt: new Date(Date.parse(endedAt) - 601_000).toISOString(),
+      endedAt,
+      durationSeconds: 601,
+      feeling: 'normal',
+      discomfort: false,
+      bleeding: false,
+    });
+    mocks.push.mockRejectedValueOnce(new Error('ACK lost'));
+    await expect(syncCompleteHealthData()).rejects.toThrow('ACK lost');
+    expect(await readDataSyncOverview('profile-A')).toEqual({ pendingCount: 1, lastCompletedAt: null });
+
+    const [mutation] = mocks.push.mock.calls[0]![0].mutations;
+    const change = {
+      entityId: mutation.entityId,
+      entityType: 'toilet_session',
+      operation: 'upsert',
+      payload: mutation.payload,
+      serverUpdatedAt: timestamp,
+      version: 1,
+    } as const;
+    mocks.push.mockResolvedValueOnce({ acceptedMutationIds: [mutation.mutationId], changes: [change] });
+    mocks.pull.mockResolvedValueOnce({ ...pullResponse(), changes: [change], nextCursor: '1' });
+    await expect(syncCompleteHealthData()).resolves.toEqual({ outcome: 'success' });
+
+    expect(mocks.push.mock.calls[1]![0].mutations).toEqual([mutation]);
+    expect((await readDataSyncOverview('profile-A')).pendingCount).toBe(0);
+    expect((await getDailyDataDetails(date)).toiletSessions).toHaveLength(1);
+    expect(rows('daily_activity_summaries')).toMatchObject([
+      { date, toilet_session_count: 1, toilet_total_duration_seconds: 601, toilet_long_session_count: 1 },
+    ]);
   });
 
   it('does not stamp completion if a new local change appears before the final transaction', async () => {

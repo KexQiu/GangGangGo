@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { isoDateSchema, isoDateTimeSchema, quietRangeSchema } from './common.js';
-import { bowelStatusSchema } from './dataSync.js';
+import { bowelStatusSchema, signalCountsSchema } from './dataSync.js';
 import { userSummarySchema } from './users.js';
 
 export const FRIEND_DATA_LEVELS = ['none', 'summary', 'detailed'] as const;
@@ -205,7 +205,7 @@ const detailedToiletSchema = z
     medianDurationSeconds: z.number().int().min(0).nullable(),
     sessionCount: z.number().int().min(0),
     shapeCounts: countMapSchema,
-    signalCounts: countMapSchema,
+    signalCounts: signalCountsSchema,
     toiletRecorded: z.boolean(),
     totalDurationSeconds: z.number().int().min(0).nullable(),
   })

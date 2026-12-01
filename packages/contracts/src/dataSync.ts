@@ -181,6 +181,19 @@ export type DataSyncPullResponse = z.infer<typeof dataSyncPullResponseSchema>;
 
 const countMapSchema = z.record(z.string(), z.number().int().min(0));
 
+// A signal label is user text. Build own data properties so every label survives the JSON round trip.
+export const signalCountsSchema = z
+  .preprocess(
+    (counts) => {
+      if (counts === null || typeof counts !== 'object') return null;
+      const prototype = Object.getPrototypeOf(counts);
+      return prototype === Object.prototype || prototype === null ? Object.entries(counts) : null;
+    },
+    z.array(z.tuple([z.string(), z.number().int().min(0)])),
+  )
+  .transform((entries) => Object.fromEntries(entries))
+  .meta({ type: 'object', additionalProperties: { type: 'integer', minimum: 0 } });
+
 export const dailyActivitySummarySchema = z
   .object({
     date: isoDateSchema,
@@ -203,7 +216,7 @@ export const dailyActivitySummarySchema = z
         medianDurationSeconds: z.number().int().min(0).nullable(),
         sessionCount: z.number().int().min(0),
         shapeCounts: countMapSchema,
-        signalCounts: countMapSchema,
+        signalCounts: signalCountsSchema,
         totalDurationSeconds: z.number().int().min(0).nullable(),
       })
       .strict(),

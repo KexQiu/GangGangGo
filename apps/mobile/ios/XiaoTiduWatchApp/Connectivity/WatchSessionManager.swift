@@ -73,10 +73,9 @@ final class WatchSessionManager: ObservableObject {
       return nil
     }
     let event = WatchOutboundEvent.trainingFinished(owner: owner, session: record)
-    trainingDelivery = (event.id, .retry)
     // 调用方只有在入队完成后才清除草稿。
-    let snapshot = await eventQueue.enqueue(event)
-    applyPendingSnapshot(snapshot)
+    guard await enqueueForDelivery(event) else { return nil }
+    trainingDelivery = (event.id, .retry)
     flushPendingEventsIfPossible()
     return event.id
   }
@@ -137,6 +136,7 @@ final class WatchSessionManager: ObservableObject {
   }
 
   private func handleReachabilityChanged(_ reachable: Bool) {
+    let didReconnect = reachable && !isReachable
     isReachable = reachable
 
     guard reachable else {
@@ -146,16 +146,33 @@ final class WatchSessionManager: ObservableObject {
       return
     }
 
+    if didReconnect {
+      deliveryRetryTask?.cancel()
+      deliveryRetryTask = nil
+      deliveryBackoff.reset()
+    }
     flushPendingEventsIfPossible()
     requestLatestStateIfPossible()
   }
 
   private func sendOrQueue(_ event: WatchOutboundEvent) {
     // 实时发送同样先持久化，ACK 丢失或进程退出后仍可重放。
-    Task { [weak self, eventQueue] in
-      let snapshot = await eventQueue.enqueue(event)
-      self?.applyPendingSnapshot(snapshot)
-      self?.flushPendingEventsIfPossible()
+    Task {
+      guard await enqueueForDelivery(event) else { return }
+      flushPendingEventsIfPossible()
+    }
+  }
+
+  private func enqueueForDelivery(_ event: WatchOutboundEvent) async -> Bool {
+    do {
+      let snapshot = try await eventQueue.enqueue(event)
+      applyPendingSnapshot(snapshot)
+      lastError = nil
+      return true
+    } catch {
+      applyPendingSnapshot(await eventQueue.snapshot())
+      lastError = error.localizedDescription
+      return false
     }
   }
 

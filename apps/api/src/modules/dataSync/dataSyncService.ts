@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, lt, min, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, min, sql } from 'drizzle-orm';
 
 import {
   buildDailyActivitySummary,
@@ -76,11 +76,13 @@ export function createDrizzleDataSyncService(
         const acceptedMutationIds: string[] = [];
         const changes: DataSyncChange[] = [];
         const affectedDates = new Set<string>();
+        const previousDates = await getPreviousUpsertDates(transaction, currentUser.id, mutations);
+        const expiryForDate = createLocalDateExpiry(timeZone);
 
         for (const mutation of mutations) {
           const localDate = await getMutationLocalDate(transaction, currentUser.id, mutation);
           const expiresAt = localDate
-            ? expirationForLocalDate(localDate, timeZone)
+            ? expiryForDate(localDate)
             : (mutation.entityType === 'toilet_signal_preset' || mutation.entityType === 'training_preferences') &&
                 mutation.operation === 'upsert'
               ? null
@@ -124,20 +126,6 @@ export function createDrizzleDataSyncService(
             continue;
           }
 
-          if (mutation.entityType === 'toilet_session' && mutation.operation === 'upsert') {
-            const [previous] = await transaction
-              .select({ localDate: syncedToiletSessions.localDate })
-              .from(syncedToiletSessions)
-              .where(
-                and(
-                  eq(syncedToiletSessions.userId, currentUser.id),
-                  eq(syncedToiletSessions.recordId, mutation.entityId),
-                  isNull(syncedToiletSessions.deletedAt),
-                ),
-              )
-              .limit(1);
-            if (previous) affectedDates.add(previous.localDate);
-          }
           await applyMutation(transaction, currentUser.id, mutation, changeRow.version, expiresAt);
           if (
             (mutation.entityType === 'toilet_signal_preset' || mutation.entityType === 'training_preferences') &&
@@ -155,13 +143,13 @@ export function createDrizzleDataSyncService(
               );
           }
           if (localDate) affectedDates.add(localDate);
+          const previousDate = previousDates.get(mutation.entityType)?.get(mutation.entityId);
+          if (previousDate) affectedDates.add(previousDate);
           acceptedMutationIds.push(mutation.mutationId);
           changes.push(change);
         }
 
-        for (const date of affectedDates) {
-          await rebuildDailySummary(transaction, currentUser.id, date, timeZone);
-        }
+        await rebuildDailySummaries(transaction, currentUser.id, [...affectedDates], expiryForDate);
 
         return { acceptedMutationIds, changes };
       });
@@ -390,77 +378,132 @@ async function getMutationLocalDate(transaction: Transaction, userId: string, mu
     return null;
   }
 
-  if (mutation.entityType === 'training_session') {
-    const [row] = await transaction
-      .select({ localDate: syncedTrainingSessions.localDate })
-      .from(syncedTrainingSessions)
-      .where(and(eq(syncedTrainingSessions.userId, userId), eq(syncedTrainingSessions.recordId, mutation.entityId)))
-      .limit(1);
-    return row?.localDate ?? null;
-  }
-  if (mutation.entityType === 'habit_checkin') {
-    const [row] = await transaction
-      .select({ localDate: syncedHabitCheckIns.localDate })
-      .from(syncedHabitCheckIns)
-      .where(and(eq(syncedHabitCheckIns.userId, userId), eq(syncedHabitCheckIns.recordId, mutation.entityId)))
-      .limit(1);
-    return row?.localDate ?? null;
-  }
-  if (mutation.entityType === 'toilet_session') {
-    const [row] = await transaction
-      .select({ localDate: syncedToiletSessions.localDate })
-      .from(syncedToiletSessions)
-      .where(and(eq(syncedToiletSessions.userId, userId), eq(syncedToiletSessions.recordId, mutation.entityId)))
-      .limit(1);
-    return row?.localDate ?? null;
-  }
-  return null;
+  const table = datedEntityTables.get(mutation.entityType);
+  if (!table) return null;
+  const [row] = await transaction
+    .select({ localDate: table.localDate })
+    .from(table)
+    .where(and(eq(table.userId, userId), eq(table.recordId, mutation.entityId)));
+  return row?.localDate ?? null;
 }
 
-async function rebuildDailySummary(transaction: Transaction, userId: string, date: string, timeZone: string) {
+const datedEntityTables = new Map<
+  DataSyncEntityType,
+  typeof syncedTrainingSessions | typeof syncedHabitCheckIns | typeof syncedToiletSessions
+>([
+  ['training_session', syncedTrainingSessions],
+  ['habit_checkin', syncedHabitCheckIns],
+  ['toilet_session', syncedToiletSessions],
+]);
+
+async function getPreviousUpsertDates(transaction: Transaction, userId: string, mutations: DataSyncMutation[]) {
+  const records = new Map<DataSyncEntityType, Map<string, string>>();
+  for (const [entityType, table] of datedEntityTables) {
+    const ids = mutations
+      .filter((item) => item.operation === 'upsert' && item.entityType === entityType)
+      .map((item) => item.entityId);
+    if (!ids.length) continue;
+    const rows = await transaction
+      .select({ recordId: table.recordId, localDate: table.localDate })
+      .from(table)
+      .where(and(eq(table.userId, userId), inArray(table.recordId, ids), isNull(table.deletedAt)));
+    records.set(entityType, new Map(rows.map((row) => [row.recordId, row.localDate])));
+  }
+  return records;
+}
+
+async function rebuildDailySummaries(
+  transaction: Transaction,
+  userId: string,
+  dates: string[],
+  expiryForDate: (date: string) => Date,
+) {
+  if (!dates.length) return;
   const [training, habits, toilets] = await Promise.all([
     transaction
-      .select()
+      .select({
+        localDate: syncedTrainingSessions.localDate,
+        completedRepetitions: syncedTrainingSessions.completedRepetitions,
+        durationSeconds: syncedTrainingSessions.durationSeconds,
+        isCompleted: syncedTrainingSessions.isCompleted,
+      })
       .from(syncedTrainingSessions)
       .where(
         and(
           eq(syncedTrainingSessions.userId, userId),
-          eq(syncedTrainingSessions.localDate, date),
+          inArray(syncedTrainingSessions.localDate, dates),
           isNull(syncedTrainingSessions.deletedAt),
         ),
       ),
     transaction
-      .select()
+      .select({
+        localDate: syncedHabitCheckIns.localDate,
+        bowel: syncedHabitCheckIns.bowel,
+        fiber: syncedHabitCheckIns.fiber,
+        movement: syncedHabitCheckIns.movement,
+        water: syncedHabitCheckIns.water,
+      })
       .from(syncedHabitCheckIns)
       .where(
         and(
           eq(syncedHabitCheckIns.userId, userId),
-          eq(syncedHabitCheckIns.localDate, date),
+          inArray(syncedHabitCheckIns.localDate, dates),
           isNull(syncedHabitCheckIns.deletedAt),
         ),
-      )
-      .limit(1),
+      ),
     transaction
-      .select()
+      .select({
+        localDate: syncedToiletSessions.localDate,
+        bleeding: syncedToiletSessions.bleeding,
+        discomfort: syncedToiletSessions.discomfort,
+        durationSeconds: syncedToiletSessions.durationSeconds,
+        feeling: syncedToiletSessions.feeling,
+        source: syncedToiletSessions.source,
+        signals: syncedToiletSessions.signals,
+        stoolColor: syncedToiletSessions.stoolColor,
+        stoolShape: syncedToiletSessions.stoolShape,
+      })
       .from(syncedToiletSessions)
       .where(
         and(
           eq(syncedToiletSessions.userId, userId),
-          eq(syncedToiletSessions.localDate, date),
+          inArray(syncedToiletSessions.localDate, dates),
           isNull(syncedToiletSessions.deletedAt),
         ),
       ),
   ]);
-  const habit = habits[0];
-  const summary = buildDailyActivitySummary(date, training, habit, toilets);
-  const expiresAt = expirationForLocalDate(date, timeZone);
+  const trainingByDate = groupByLocalDate(training);
+  const habitsByDate = new Map(habits.map((row) => [row.localDate, row]));
+  const toiletsByDate = groupByLocalDate(toilets);
   await transaction
     .insert(dailyActivitySummaries)
-    .values({ expiresAt, localDate: date, summary, userId })
+    .values(
+      dates.map((date) => ({
+        expiresAt: expiryForDate(date),
+        localDate: date,
+        summary: buildDailyActivitySummary(
+          date,
+          trainingByDate.get(date),
+          habitsByDate.get(date),
+          toiletsByDate.get(date),
+        ),
+        userId,
+      })),
+    )
     .onConflictDoUpdate({
       target: [dailyActivitySummaries.userId, dailyActivitySummaries.localDate],
-      set: { expiresAt, summary, updatedAt: new Date() },
+      set: { expiresAt: sql`excluded.expires_at`, summary: sql`excluded.summary`, updatedAt: new Date() },
     });
+}
+
+function groupByLocalDate<Row extends { localDate: string }>(rows: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = groups.get(row.localDate);
+    if (group) group.push(row);
+    else groups.set(row.localDate, [row]);
+  }
+  return groups;
 }
 
 function rowToChange(row: typeof dataSyncChanges.$inferSelect): DataSyncChange {
@@ -480,15 +523,13 @@ function parseCursor(cursor: string) {
 }
 
 export function expirationForLocalDate(date: string, timeZone: string) {
-  const [year, month, day] = date.split('-').map(Number);
-  const target = new Date(Date.UTC(year!, month! - 1, day! + retentionDays, 0, 0, 0));
-  return zonedDateTimeToUtc(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), timeZone);
+  return createLocalDateExpiry(timeZone)(date);
 }
 
-function zonedDateTimeToUtc(year: number, month: number, day: number, timeZone: string) {
-  let guess = Date.UTC(year, month - 1, day, 0, 0, 0);
+function createLocalDateExpiry(timeZone: string) {
+  let formatter: Intl.DateTimeFormat | undefined;
   try {
-    const formatter = new Intl.DateTimeFormat('en-CA', {
+    formatter = new Intl.DateTimeFormat('en-CA', {
       day: '2-digit',
       hour: '2-digit',
       hourCycle: 'h23',
@@ -498,24 +539,43 @@ function zonedDateTimeToUtc(year: number, month: number, day: number, timeZone: 
       timeZone,
       year: 'numeric',
     });
-    for (let index = 0; index < 2; index += 1) {
-      const values = Object.fromEntries(
-        formatter.formatToParts(new Date(guess)).map((part) => [part.type, part.value]),
-      );
-      const rendered = Date.UTC(
-        Number(values.year),
-        Number(values.month) - 1,
-        Number(values.day),
-        Number(values.hour),
-        Number(values.minute),
-        Number(values.second),
-      );
-      guess += Date.UTC(year, month - 1, day) - rendered;
-    }
   } catch {
     // Unknown time zones safely fall back to UTC.
   }
-  return new Date(guess);
+  return (date: string) => {
+    const [year, month, day] = date.split('-').map(Number);
+    const midnight = Date.UTC(year!, month! - 1, day! + retentionDays);
+    if (!formatter) return new Date(midnight);
+    // The offset before the target date selects the first midnight when clocks turn back.
+    const previousDay = midnight - 86_400_000;
+    const candidate = midnight + previousDay - localWallTime(formatter, previousDay);
+    const rendered = localWallTime(formatter, candidate);
+    if (rendered === midnight) return new Date(candidate);
+    const adjusted = candidate + midnight - rendered;
+    if (localWallTime(formatter, adjusted) === midnight) return new Date(adjusted);
+
+    // Midnight lies inside a clock jump. Find the first real instant on or after that date.
+    let before = Math.min(candidate, adjusted) / 1000;
+    let after = Math.max(candidate, adjusted) / 1000;
+    while (after - before > 1) {
+      const middle = Math.floor((before + after) / 2);
+      if (localWallTime(formatter, middle * 1000) < midnight) before = middle;
+      else after = middle;
+    }
+    return new Date(after * 1000);
+  };
+}
+
+function localWallTime(formatter: Intl.DateTimeFormat, instant: number) {
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map((part) => [part.type, part.value]));
+  return Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
 }
 
 export async function purgeExpiredSyncedData(db: Database, now = new Date()) {

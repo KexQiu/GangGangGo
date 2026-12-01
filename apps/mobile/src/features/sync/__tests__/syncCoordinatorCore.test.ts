@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiClientError } from '../../../api/transport';
 import { SyncCoordinator, type SyncAppState, type SyncCoordinatorDependencies } from '../syncCoordinatorCore';
 
 afterEach(() => {
@@ -206,6 +207,60 @@ describe('SyncCoordinator', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(harness.syncWatch).toHaveBeenCalledTimes(1);
     expect(harness.syncWatch.mock.calls[0]?.[1]).toBe('app_boot,app_foreground');
+    coordinator.stop();
+  });
+
+  it('retries data after network failures while the app stays in the foreground', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ accessToken: 'A' });
+    harness.syncData
+      .mockRejectedValueOnce(new ApiClientError(0, 'network_error', 'offline'))
+      .mockRejectedValueOnce(new ApiClientError(0, 'timeout', 'timed out'));
+    const coordinator = new SyncCoordinator(harness.dependencies);
+    coordinator.start();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(harness.syncData).toHaveBeenCalledOnce();
+    expect(coordinator.getTaskStatuses().data.phase).toBe('error');
+    await vi.advanceTimersByTimeAsync(2);
+    expect(harness.syncData).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect(harness.syncData).toHaveBeenCalledTimes(3);
+    expect(harness.refreshEntitlements).toHaveBeenCalledOnce();
+    expect(coordinator.getTaskStatuses().data.phase).toBe('success');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(harness.syncData).toHaveBeenCalledTimes(3);
+    coordinator.stop();
+  });
+
+  it.each(['background', 'logout', 'stop'] as const)('cancels a scheduled data retry on %s', async (change) => {
+    vi.useFakeTimers();
+    const harness = createHarness({ accessToken: 'A' });
+    harness.syncData.mockRejectedValueOnce(new ApiClientError(0, 'network_error', 'offline'));
+    const coordinator = new SyncCoordinator(harness.dependencies);
+    coordinator.start();
+    await vi.advanceTimersByTimeAsync(0);
+    if (change === 'background') harness.emitAppState('background');
+    if (change === 'logout') harness.changeAuth(null, null);
+    if (change === 'stop') coordinator.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(harness.syncData).toHaveBeenCalledOnce();
+    coordinator.stop();
+  });
+
+  it('refreshes the Watch after cloud data finishes updating local stores', async () => {
+    vi.useFakeTimers();
+    const pending = deferred<{ outcome: 'success' }>();
+    const harness = createHarness({ accessToken: 'A' });
+    harness.syncData.mockReturnValueOnce(pending.promise);
+    const coordinator = new SyncCoordinator(harness.dependencies);
+    coordinator.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.syncWatch).toHaveBeenCalledOnce();
+
+    pending.resolve({ outcome: 'success' });
+    await vi.advanceTimersByTimeAsync(750);
+    expect(harness.syncWatch).toHaveBeenCalledTimes(2);
+    expect(harness.syncData).toHaveBeenCalledOnce();
     coordinator.stop();
   });
 });

@@ -7,6 +7,7 @@ import { AppState } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { queryClient } from '../src/api/queryClient';
+import { authSessionContext } from '../src/api/sessionContext';
 import { AppToastHost } from '../src/components/toast/AppToast';
 import { useAuthStore } from '../src/features/account/authStore';
 import { purgeExpiredLocalHealthData, rebuildRecentDailySummaries } from '../src/features/data/dailyData';
@@ -15,7 +16,7 @@ import { subscribeToFriendNotificationResponses } from '../src/features/friends/
 import { configureNotificationHandler } from '../src/features/reminders/notificationService';
 import { startReminderLifecycle } from '../src/features/reminders/reminderLifecycle';
 import { useReminderStore } from '../src/features/reminders/reminderStore';
-import { subscribeToLocalDataChanges } from '../src/features/sync/localDataEvents';
+import { notifyLocalDataChanged, subscribeToLocalDataChanges } from '../src/features/sync/localDataEvents';
 import { syncCoordinator } from '../src/features/sync/syncCoordinator';
 import { startToiletLiveActivityLifecycle } from '../src/features/toilet/toiletLiveActivity';
 import { startToiletStageNotificationLifecycle } from '../src/features/toilet/toiletStageNotificationLifecycle';
@@ -73,21 +74,33 @@ function RootStack() {
     let cancelled = false;
 
     async function hydrateAppData() {
+      let generation: number | undefined;
       try {
-        await purgeExpiredLocalHealthData();
-        await rebuildRecentDailySummaries();
+        const ownerGeneration = authSessionContext.captureLocalGeneration();
+        generation = ownerGeneration;
+        await authSessionContext.runExclusive(ownerGeneration, async () => {
+          await purgeExpiredLocalHealthData();
+          authSessionContext.assertGeneration(ownerGeneration);
+          await rebuildRecentDailySummaries();
+          authSessionContext.assertGeneration(ownerGeneration);
+        });
+        if (!cancelled && authSessionContext.isGenerationCurrent(ownerGeneration)) notifyLocalDataChanged('remote');
       } catch {
         // A cleanup or summary rebuild failure should not block the local stores from loading.
       }
 
-      await Promise.all([
-        useTrainingStore.getState().hydrate(),
-        useTrainingPreferencesStore.getState().hydrate(),
-        useToiletStore.getState().hydrate(),
-        useHabitStore.getState().hydrate(),
-        useReminderStore.getState().hydrate(),
-      ]);
+      if (cancelled) return;
+      if (generation !== undefined && authSessionContext.isGenerationCurrent(generation)) {
+        await Promise.all([
+          useTrainingStore.getState().hydrate(),
+          useTrainingPreferencesStore.getState().hydrate(),
+          useToiletStore.getState().hydrate(),
+          useHabitStore.getState().hydrate(),
+        ]);
+      }
 
+      if (cancelled) return;
+      await useReminderStore.getState().hydrate();
       if (!cancelled) syncCoordinator.start();
     }
 

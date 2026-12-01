@@ -1,12 +1,21 @@
 import { performance } from 'node:perf_hooks';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  getDailyDataDetails,
+  listDailyActivitySummaries,
+  rebuildDailySummary,
+  rebuildRecentDailySummaries,
+} from '../../features/data/dailyData';
 import { getLocalDateKey } from '../../features/habits/habitLogic';
 import { buildLocalDateRange } from '../dateRange';
 import { runMigrations } from '../migrations';
 import { habitCheckInPageSql, toiletSessionPageSql, trainingSessionPageSql } from '../repositories/pageQueries';
+
+const mocks = vi.hoisted(() => ({ initializeDatabase: vi.fn() }));
+vi.mock('../db', () => ({ initializeDatabase: mocks.initializeDatabase }));
 
 const historyDays = 3650;
 const maximumBenchmarkDurationMs = 1000;
@@ -44,16 +53,48 @@ type TrainingRow = {
 };
 
 let database: DatabaseSync;
+let statements: string[];
 
 beforeEach(async () => {
   database = new DatabaseSync(':memory:');
-  await runMigrations(createExpoDatabaseAdapter(database));
+  statements = [];
+  const adapter = createExpoDatabaseAdapter(database);
+  mocks.initializeDatabase.mockResolvedValue(adapter);
+  await runMigrations(adapter);
   seedHistory(database);
 });
 
 afterEach(() => database.close());
 
 describe('SQLite large-history performance', () => {
+  it('rebuilds 90 days in four statements plus profile lookup and trimming, then reads details without writes', async () => {
+    database.exec(`
+      UPDATE training_sessions SET deleted_at = ended_at WHERE id = 'training-0-0';
+      INSERT INTO local_data_profiles (id, created_at, updated_at) VALUES ('other', 'test', 'test');
+      INSERT INTO habit_checkins (profile_id, date, water, updated_at)
+      VALUES ('other', '${getLocalDateKey(now)}', 'low', 'test');
+    `);
+    statements.length = 0;
+    await rebuildRecentDailySummaries(90, now);
+    expect(statements).toHaveLength(6);
+    const summaries = await listDailyActivitySummaries(90, now);
+    expect(summaries).toHaveLength(90);
+    expect(summaries[0]?.training.sessionCount).toBe(2);
+    expect(summaries.at(-1)).toMatchObject({
+      habit: { water: 'good' },
+      training: { sessionCount: 1, completedSessionCount: 1 },
+      toilet: { sessionCount: 1, medianDurationSeconds: 420 },
+    });
+    const yesterday = summaries.at(-2)!;
+    statements.length = 0;
+    const details = await getDailyDataDetails(yesterday.date);
+    expect(details.summary).toEqual(yesterday);
+    expect(details.trainingSessions.map((session) => session.id)).toEqual(['training-1-1', 'training-1-0']);
+    expect(statements).toHaveLength(4);
+    expect(statements.every((sql) => sql.trimStart().startsWith('SELECT'))).toBe(true);
+    expect(await rebuildDailySummary(yesterday.date)).toEqual(yesterday);
+  });
+
   it('keeps 30-day startup hydration bounded and index-backed', () => {
     const range = buildLocalDateRange(30, now);
     const habitParams = habitParameters(range.fromDate, range.toDateExclusive, 31);
@@ -103,8 +144,18 @@ describe('SQLite large-history performance', () => {
 function createExpoDatabaseAdapter(source: DatabaseSync) {
   return {
     execAsync: async (sql: string) => source.exec(sql),
-    getAllAsync: async <T>(sql: string) => source.prepare(sql).all() as T[],
-    getFirstAsync: async <T>(sql: string) => (source.prepare(sql).get() as T | undefined) ?? null,
+    runAsync: async (sql: string, params: QueryParameters) => {
+      statements.push(sql);
+      return source.prepare(sql).run(params);
+    },
+    getAllAsync: async <T>(sql: string, params: QueryParameters = {}) => {
+      statements.push(sql);
+      return source.prepare(sql).all(params) as T[];
+    },
+    getFirstAsync: async <T>(sql: string, params: QueryParameters = {}) => {
+      statements.push(sql);
+      return (source.prepare(sql).get(params) as T | undefined) ?? null;
+    },
     withTransactionAsync: async (operation: () => Promise<void>) => {
       source.exec('BEGIN');
       try {
@@ -125,13 +176,13 @@ function seedHistory(source: DatabaseSync) {
   `);
   const insertToilet = source.prepare(`
     INSERT INTO toilet_sessions
-      (id, started_at, ended_at, duration_seconds, feeling, discomfort, bleeding)
-    VALUES (?, ?, ?, 420, 'normal', 0, 0)
+      (id, started_at, ended_at, local_date, duration_seconds, feeling, discomfort, bleeding)
+    VALUES (?, ?, ?, ?, 420, 'normal', 0, 0)
   `);
   const insertTraining = source.prepare(`
     INSERT INTO training_sessions
-      (id, preset_id, started_at, ended_at, duration_seconds, completed_repetitions, is_completed, feedback, end_reason, plan_json)
-    VALUES (?, 'standard', ?, ?, 120, 12, 1, 'unanswered', 'completed', '{"contractSeconds":5,"relaxSeconds":5,"repetitions":12}')
+      (id, preset_id, started_at, ended_at, local_date, duration_seconds, completed_repetitions, is_completed, feedback, end_reason, plan_json)
+    VALUES (?, 'standard', ?, ?, ?, 120, 12, 1, 'unanswered', 'completed', '{"contractSeconds":5,"relaxSeconds":5,"repetitions":12}')
   `);
 
   source.exec('BEGIN');
@@ -143,12 +194,12 @@ function seedHistory(source: DatabaseSync) {
       const toiletStartedAt = atLocalTime(day, 8, 0);
       const toiletEndedAt = atLocalTime(day, 8, 7);
       insertHabit.run(dateKey, toiletEndedAt);
-      insertToilet.run(`toilet-${dayIndex}`, toiletStartedAt, toiletEndedAt);
+      insertToilet.run(`toilet-${dayIndex}`, toiletStartedAt, toiletEndedAt, dateKey);
 
       for (let sessionIndex = 0; sessionIndex < 2; sessionIndex += 1) {
         const startedAt = atLocalTime(day, 18, sessionIndex * 10);
         const endedAt = atLocalTime(day, 18, sessionIndex * 10 + 2);
-        insertTraining.run(`training-${dayIndex}-${sessionIndex}`, startedAt, endedAt);
+        insertTraining.run(`training-${dayIndex}-${sessionIndex}`, startedAt, endedAt, dateKey);
       }
     }
     source.exec('COMMIT');

@@ -27,6 +27,11 @@ describe('data sync service', () => {
     expect(expirationForLocalDate('2026-07-21', 'Unknown/Zone').toISOString()).toBe('2026-10-19T00:00:00.000Z');
   });
 
+  it('expires at the first instant of the local day when midnight is skipped or repeated', () => {
+    expect(expirationForLocalDate('2026-06-08', 'America/Santiago').toISOString()).toBe('2026-09-06T04:00:00.000Z');
+    expect(expirationForLocalDate('2026-08-03', 'America/Havana').toISOString()).toBe('2026-11-01T04:00:00.000Z');
+  });
+
   it('accepts a mutation idempotently and preserves its original server version', async () => {
     const service = createMockDataSyncService();
     const first = await service.push(mockCurrentUser, [mutation], 'Asia/Shanghai');

@@ -17,7 +17,7 @@ import {
   setDataSyncCursor,
   markDataSyncCompleted,
 } from '../../storage/dataSyncOutbox';
-import { rebuildDailySummary } from '../data/dailyData';
+import { rebuildDailySummaries } from '../data/dailyData';
 import { trackGrowthEvent } from '../growth/growthEventTracker';
 import { useHabitStore } from '../habits/habitStore';
 import { useToiletStore } from '../toilet/toiletStore';
@@ -151,7 +151,10 @@ async function applyRemoteChanges(
       if (conflict) continue;
     }
     // 远端记录可能跨日移动，旧日期和新日期的汇总都必须重建。
-    if (change.entityType === 'training_session' || change.entityType === 'toilet_session') {
+    if (
+      change.operation === 'upsert' &&
+      (change.entityType === 'training_session' || change.entityType === 'toilet_session')
+    ) {
       const table = change.entityType === 'training_session' ? 'training_sessions' : 'toilet_sessions';
       const previous = await db.getFirstAsync<{ local_date: string | null }>(
         `SELECT local_date FROM ${table} WHERE profile_id = $profileId AND id = $id;`,
@@ -162,7 +165,7 @@ async function applyRemoteChanges(
     const date = await applyRemoteChange(change, profileId, db);
     if (date) affectedDates.add(date);
   }
-  for (const date of affectedDates) await rebuildDailySummary(date, db, profileId);
+  await rebuildDailySummaries(affectedDates, db, profileId);
 }
 
 async function applyRemoteChange(

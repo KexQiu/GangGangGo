@@ -74,12 +74,14 @@ export function createDrizzleFriendService(
 ): FriendService {
   const pushNotificationService = options.pushNotificationService ?? createNoopPushNotificationService();
 
-  async function listBundle(currentUser: CurrentUser) {
-    const friendshipRows = await db
-      .select()
-      .from(friendships)
-      .where(or(eq(friendships.lowerUserId, currentUser.id), eq(friendships.upperUserId, currentUser.id)))
-      .orderBy(desc(friendships.createdAt));
+  async function listBundle(currentUser: CurrentUser, friendship?: typeof friendships.$inferSelect) {
+    const friendshipRows = friendship
+      ? [friendship]
+      : await db
+          .select()
+          .from(friendships)
+          .where(or(eq(friendships.lowerUserId, currentUser.id), eq(friendships.upperUserId, currentUser.id)))
+          .orderBy(desc(friendships.createdAt));
     if (friendshipRows.length === 0) {
       return { acks: [], events: [], friendships: [], pending: [], settings: [], summaries: [], userRows: [] };
     }
@@ -140,30 +142,30 @@ export function createDrizzleFriendService(
     };
   }
 
-  async function listFriends(currentUser: CurrentUser): Promise<FriendsResponse> {
-    const bundle = await listBundle(currentUser);
+  function summarizeFriends(currentUser: CurrentUser, bundle: Awaited<ReturnType<typeof listBundle>>): FriendSummary[] {
     const usersById = new Map(bundle.userRows.map((row) => [row.id, toUserSummary(row)]));
     const userRowsById = new Map(bundle.userRows.map((row) => [row.id, row]));
-    const settingsByKey = new Map(bundle.settings.map((row) => [settingsKey(row.friendshipId, row.userId), row]));
+    const settingsByFriendship = new Map<string, Map<string, FriendSettingsRow>>();
+    for (const row of bundle.settings) {
+      const settings = settingsByFriendship.get(row.friendshipId);
+      if (settings) settings.set(row.userId, row);
+      else settingsByFriendship.set(row.friendshipId, new Map([[row.userId, row]]));
+    }
     const acksByEventId = new Map(bundle.acks.map((row) => [row.eventId, row]));
     const summaryByUserDate = new Map(bundle.summaries.map((row) => [`${row.userId}:${row.localDate}`, row.summary]));
     const latestEventByFriendship = new Map(bundle.events.map((event) => [event.friendshipId, event]));
     const pendingByFriendship = new Map(bundle.pending.map((row) => [row.friendshipId, row.value]));
 
-    const friends: FriendSummary[] = bundle.friendships.map((friendship) => {
+    return bundle.friendships.map((friendship) => {
       const friendUserId = otherUserId(friendship, currentUser.id);
       const friend = usersById.get(friendUserId);
       const friendRow = userRowsById.get(friendUserId);
       if (!friend || !friendRow) throw new Error('Friendship contains a missing user.');
-      const friendOwnedSettings = settingsByKey.get(settingsKey(friendship.id, friendUserId));
-      const grantedToMe = publicSettings(friendOwnedSettings);
+      const settingsByOwner = settingsByFriendship.get(friendship.id) ?? new Map();
+      const grantedToMe = publicSettings(settingsByOwner.get(friendUserId));
       const today = dateKeyInTimezone(friendRow.timezone);
       const summary = summaryByUserDate.get(`${friendUserId}:${today}`) ?? emptySummary(today);
       const latest = latestEventByFriendship.get(friendship.id);
-      const settingsByOwner = new Map<string, FriendSettingsRow>();
-      for (const row of bundle.settings.filter((item) => item.friendshipId === friendship.id)) {
-        settingsByOwner.set(row.userId, row);
-      }
       return {
         createdAt: friendship.createdAt.toISOString(),
         dataPreview: {
@@ -188,18 +190,19 @@ export function createDrizzleFriendService(
         pendingCount: pendingByFriendship.get(friendship.id) ?? 0,
       };
     });
-    return { friends };
+  }
+
+  async function listFriends(currentUser: CurrentUser): Promise<FriendsResponse> {
+    return { friends: summarizeFriends(currentUser, await listBundle(currentUser)) };
   }
 
   async function getFriend(currentUser: CurrentUser, friendUserId: string): Promise<FriendResponse> {
     const friendship = await requireFriendship(db, currentUser.id, friendUserId);
-    const [summary, settingsRows] = await Promise.all([
-      listFriends(currentUser).then((response) => response.friends.find((item) => item.friend.id === friendUserId)),
-      db.select().from(friendSettings).where(eq(friendSettings.friendshipId, friendship.id)),
-    ]);
+    const bundle = await listBundle(currentUser, friendship);
+    const [summary] = summarizeFriends(currentUser, bundle);
     if (!summary) throw new ApiError(404, 'not_found', '没有找到这个好友。');
-    const mySettings = publicSettings(settingsRows.find((row) => row.userId === currentUser.id));
-    const friendOwnedSettings = publicSettings(settingsRows.find((row) => row.userId === friendUserId));
+    const mySettings = publicSettings(bundle.settings.find((row) => row.userId === currentUser.id));
+    const friendOwnedSettings = publicSettings(bundle.settings.find((row) => row.userId === friendUserId));
     return {
       friend: {
         ...summary,

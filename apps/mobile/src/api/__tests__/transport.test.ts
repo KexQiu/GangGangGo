@@ -45,6 +45,38 @@ describe('ApiTransport', () => {
     expect(fetchImplementation).toHaveBeenCalledTimes(2);
   });
 
+  it('retries a sync PUT when the connection drops while reading the response', async () => {
+    const response = jsonResponse({ data: 'saved' });
+    vi.spyOn(response, 'text').mockRejectedValueOnce(new TypeError('connection closed'));
+    const fetchImplementation = vi
+      .fn()
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(jsonResponse({ data: 'saved' }));
+    const transport = createTransport(fetchImplementation);
+
+    await expect(transport.request('/data-sync/push', valueSchema, { method: 'PUT' })).resolves.toBe('saved');
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+  });
+
+  it('times out while reading a POST response without sending the request again', async () => {
+    vi.useFakeTimers();
+    const fetchImplementation = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const response = jsonResponse({ data: 'saved' });
+      vi.spyOn(response, 'text').mockImplementation(
+        () =>
+          new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+      );
+      return response;
+    });
+    const request = createTransport(fetchImplementation, 10).request('/nudges', valueSchema, { method: 'POST' });
+    const result = expect(request).rejects.toMatchObject({ code: 'timeout' });
+    await vi.advanceTimersByTimeAsync(10);
+    await result;
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+  });
+
   it('classifies timeout and pre-cancelled requests without retrying POST', async () => {
     vi.useFakeTimers();
     const hangingFetch = vi.fn((_input: URL | RequestInfo, init?: RequestInit) => {

@@ -6,6 +6,8 @@ struct WatchCoreTestMain {
     try await testLegacyQueueMigration()
     try await testOfflineQueueLifecycle()
     try await testOfflineQueueLimitsAndAuthorization()
+    try await testQueueFractionalTimestampExpiry()
+    try await testFailedEnqueuePreservesQueue()
     try await testBusinessAcknowledgements()
     try testTrainingTimeline()
     try testToiletHapticTimeline()
@@ -17,7 +19,8 @@ struct WatchCoreTestMain {
   private static let owner = WatchEventOwner(userId: "user-A", profileId: "profile-A")
 
   private static func testLegacyQueueMigration() async throws {
-    let (defaults, suiteName) = makeDefaults()
+    let suiteName = "com.kex.xiaotidu.queue-migration-tests.\(UUID().uuidString)"
+    let defaults = FailableQueueDefaults(suiteName: suiteName)!
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let ended = ISO8601DateFormatter().string(from: Date())
     let old: [String: Any] = [
@@ -30,8 +33,11 @@ struct WatchCoreTestMain {
     ]
     let data = try JSONSerialization.data(withJSONObject: old)
     defaults.set([String(decoding: data, as: UTF8.self)], forKey: "xiaotidu-watch-pending-events")
+    defaults.rejectQueueWrites = true
     let queue = WatchOfflineEventQueue(defaults: defaults)
     let batch = await queue.beginReplay(allowDelivery: true, owner: owner)
+    let marker = "xiaotidu-watch-pending-events-v4-migrated"
+    try expect(!defaults.bool(forKey: marker), "an unwritten migration must be retried after restart")
     try expect(batch.events.count == 1, "upgrade must preserve queued training")
     let event = batch.events[0]
     try expect(
@@ -43,7 +49,9 @@ struct WatchCoreTestMain {
     try expect(
       event.event.payload.session?.feedback == "unanswered",
       "old unchecked discomfort was not an explicit answer")
+    defaults.rejectQueueWrites = false
     let restarted = WatchOfflineEventQueue(defaults: defaults)
+    try expect(defaults.bool(forKey: marker), "mark the migration complete once the queue was saved")
     try expect(
       await restarted.snapshot().count == 1, "one-off migration must not duplicate a record")
     let record = event.event.payload.session!
@@ -61,8 +69,8 @@ struct WatchCoreTestMain {
     let event = WatchOutboundEvent.trainingFinished(owner: owner, session: makeRecord())
     let queue = WatchOfflineEventQueue(defaults: defaults)
 
-    _ = await queue.enqueue(event)
-    let duplicateSnapshot = await queue.enqueue(event)
+    _ = try await queue.enqueue(event)
+    let duplicateSnapshot = try await queue.enqueue(event)
     try expect(duplicateSnapshot.count == 1, "duplicate event must not be queued twice")
 
     let restoredQueue = WatchOfflineEventQueue(defaults: defaults)
@@ -91,7 +99,7 @@ struct WatchCoreTestMain {
     let queue = WatchOfflineEventQueue(defaults: defaults)
 
     for index in 0..<30 {
-      _ = await queue.enqueue(
+      _ = try await queue.enqueue(
         .toiletTimerAction(
           owner: owner, sessionId: "timer-A", action: index.isMultiple(of: 2) ? "pause" : "resume",
           elapsedSeconds: index)
@@ -123,7 +131,10 @@ struct WatchCoreTestMain {
       target: WatchHabitTarget(owner: owner, date: "2026-12-01", key: "water"), recordVersion: "empty", level: "good")
     expiredEvent.event.createdAt = ISO8601DateFormatter().string(
       from: Date(timeIntervalSinceNow: -(25 * 60 * 60)))
-    _ = await queue.enqueue(expiredEvent)
+    do {
+      _ = try await queue.enqueue(expiredEvent)
+      throw TestFailure("an expired event must not be admitted")
+    } catch WatchQueueWriteError.expired {}
     try expect(
       await queue.snapshot().count == 24,
       "events older than 24 hours must expire without deleting other events")
@@ -144,7 +155,7 @@ struct WatchCoreTestMain {
     try expect(
       fields?["level"] == nil,
       "clearing a habit must omit its level for the WatchConnectivity property list")
-    _ = await queue.enqueue(event)
+    _ = try await queue.enqueue(event)
     for reply: [String: Any] in [
       ["eventId": event.id, "status": "retryable"],
       ["eventId": "wrong-id", "status": "accepted"],
@@ -161,12 +172,72 @@ struct WatchCoreTestMain {
     try expect(
       replay.events.map(\.id) == [event.id], "unconfirmed event must survive process restart")
     for status in ["accepted", "duplicate", "rejected"] {
-      _ = await restarted.enqueue(event)
+      _ = try await restarted.enqueue(event)
       let disposition = WatchDeliveryDisposition.classify(
         ["eventId": event.id, "status": status], eventId: event.id)
       let snapshot = await restarted.resolve(eventId: event.id, disposition: disposition)
       try expect(snapshot.count == 0, "terminal business ACK must remove the event")
     }
+  }
+
+  private static func testQueueFractionalTimestampExpiry() async throws {
+    let (defaults, suiteName) = makeDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    var record = makeRecord()
+    record.endedAt = "2026-09-29T11:24:00.125Z"
+    let endedAt = ISO8601DateFormatter().date(from: "2026-09-29T11:24:00Z")!
+      .addingTimeInterval(0.125)
+    let cutoff = endedAt.addingTimeInterval(24 * 60 * 60)
+    let queue = WatchOfflineEventQueue(defaults: defaults)
+    let event = WatchOutboundEvent.trainingFinished(owner: owner, session: record)
+    _ = try await queue.enqueue(event, now: endedAt)
+    let atCutoff = await queue.beginReplay(allowDelivery: true, owner: owner, now: cutoff)
+    try expect(atCutoff.events == [event], "fractional timestamp must stay replayable through the expiry boundary")
+    let afterCutoff = cutoff.addingTimeInterval(0.001)
+    try expect(await queue.snapshot(now: afterCutoff).count == 0, "the event must expire beyond the cutoff")
+    let reopened = WatchOfflineEventQueue(defaults: defaults)
+    try expect(await reopened.snapshot(now: cutoff).count == 0, "purging must persist across restart")
+  }
+
+  private static func testFailedEnqueuePreservesQueue() async throws {
+    let suiteName = "com.kex.xiaotidu.queue-write-tests.\(UUID().uuidString)"
+    let defaults = FailableQueueDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let queue = WatchOfflineEventQueue(defaults: defaults)
+    var oldestId = ""
+    for index in 0..<25 {
+      let event = WatchOutboundEvent.toiletTimerAction(
+        owner: owner, sessionId: "timer-A", action: "pause", elapsedSeconds: index)
+      if index == 0 { oldestId = event.id }
+      _ = try await queue.enqueue(event)
+    }
+
+    var extra = WatchOutboundEvent.trainingFinished(owner: owner, session: makeRecord())
+    let timestamp = extra.event.createdAt
+    extra.event.createdAt = "2000-01-01T00:00:00Z"
+    do {
+      _ = try await queue.enqueue(extra)
+      throw TestFailure("an expired submission must not displace another record")
+    } catch WatchQueueWriteError.expired {}
+
+    extra.event.createdAt = timestamp
+    defaults.rejectQueueWrites = true
+    do {
+      _ = try await queue.enqueue(extra)
+      throw TestFailure("failed storage must not acknowledge a new event")
+    } catch WatchQueueWriteError.storageUnavailable {}
+    let pending = await queue.beginReplay(allowDelivery: true, owner: owner)
+    try expect(pending.snapshot.count == 25 && pending.events.first?.id == oldestId,
+      "failed or expired submissions must preserve the full FIFO queue")
+    let reopened = WatchOfflineEventQueue(defaults: defaults)
+    let persisted = await reopened.beginReplay(allowDelivery: true, owner: owner)
+    try expect(persisted.events.first?.id == oldestId, "the oldest event must survive restart")
+
+    _ = await queue.acknowledge(eventId: oldestId)
+    defaults.rejectQueueWrites = false
+    _ = await queue.snapshot()
+    let restored = WatchOfflineEventQueue(defaults: defaults)
+    try expect(await restored.snapshot().count == 24, "retry a failed ACK removal when storage recovers")
   }
 
   private static func testTrainingTimeline() throws {
@@ -341,5 +412,14 @@ private struct TestFailure: LocalizedError {
 
   init(_ message: String) {
     errorDescription = message
+  }
+}
+
+private final class FailableQueueDefaults: UserDefaults {
+  var rejectQueueWrites = false
+
+  override func set(_ value: Any?, forKey defaultName: String) {
+    if rejectQueueWrites && defaultName == "xiaotidu-watch-pending-events" { return }
+    super.set(value, forKey: defaultName)
   }
 }
