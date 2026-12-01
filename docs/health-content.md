@@ -1,19 +1,19 @@
 # 健康内容与文案规范
 
-资料核对日期：2026-09-29。适用范围：一般成人健康教育与习惯记录。此次为资料与代码核对，尚未完成临床专业人员审校或本次原生版本的真机验收。
+最近一次资料核对为 2026-12-01，适用范围为一般成人的健康教育与习惯记录。临床专业人员审校、iPhone 和 Apple Watch 配对真机验收均待完成。
 
 本文是当前健康文案依据，替代 v0.1/v0.2 历史设计中“统一达标”“建议量”等表述。历史文档保留版本背景，不应直接复用为现行健康建议。
 
 ## 当前表达规则
 
 - “菊花抬”“蹲会儿”“小账本”可保留为功能名称。适用条件、就医指引、权限和删除等关键操作使用明确术语。
-- 区分日常咨询、及时就医和立即急诊。持续或大量出血、出血伴头晕/晕厥/明显虚弱、便血伴剧烈腹痛应直接给出急诊指引，阅读 App 说明和完成记录不作为前置条件。
-- 不自行将便血判断为痔疮。记录选项覆盖血迹，不以“明显”作为记录或求助门槛。黑色柏油样、深红色或带血的便应及时就医评估；也需说明食物、药物可能改变颜色。
+- 按当下症状给出行动。出血量大、流血不止、便血伴头晕、晕厥、明显虚弱或剧烈腹痛，需要立即急诊。黑色柏油样便要立即就医。腹痛剧烈，或腹痛时完全不能排便也不能排气，即使没有看到出血也需立即急诊。原有腹痛突然明显加重但尚未达到剧痛，应当天就医。
+- 新出现的其他黑便、暗红色便、血性腹泻或腹痛伴便血，需要当天就医。原因不明的少量血迹也应咨询医生，反复出现应尽快就诊。食物和铁剂等药物可能改变便色，不能凭颜色认定病因或排除出血。
 - 盆底收缩训练并非人人适合。盆底疼痛、排尿排便困难、已知盆底过紧时先咨询专业人员；术后、孕产期按专业建议安排。正常呼吸、避免代偿、收缩后充分放松，疼痛或症状加重时停练。
 - 3 秒、5 秒和短收缩是节奏名称，不是新手/标准/快速疗效等级。默认不设每日目标，用户可主动选择关闭、1 组或 2 组；目标仅统计完整完成的组数，不是个体训练处方，不能因未完成目标鼓励额外加练。
-- 饮水分档记录约 200 mL 一杯的数量，不表示越多越好。1500–1700 mL/天的参考必须同时说明温和气候、低活动量成年人等条件；限液者按医嘱，高温与大量活动等情况需调整。
+- 饮水按约 200 mL 一杯折算。温和气候、低身体活动量下，成年女性与男性的每日饮水参考量分别约为 1500 mL 和 1700 mL。高温、出汗多时需求可能增加，已有饮水量限制时遵循个人医嘱。
 - “蔬果与全谷”只粗略描述饮食构成，不能以有蔬菜的餐次认定实际纤维摄入达标。
-- 活动记录统计累计时长，多次活动可相加，短暂起身只计实际活动时间；不据此断言达到 WHO 的整体运动建议。
+- 活动记录累计实际活动时间，包括步行、骑车、自己推轮椅和家务等。短时活动可以累加。久坐提醒按用户设置的时间触发，应用并未测量实际久坐时长。
 - 排便频率因人而异，不要求每天排便。“今日未排便”与“困难”和“未记录”分别表达。持续改变或伴疼痛、便血时寻求专业评估。
 - 四项记满是记录完整，不代表健康达标。手机、好友页和手表使用相同的含义。
 - 5/10/15/20 分钟仅是如厕提醒节点，不是医学安全线或坐满目标。达到 10 分钟作为应用“较久记录”的统计和结束页提醒口径，避免“肌肉已过劳”等无法由计时器判断的断言。
@@ -26,6 +26,9 @@
 - SQLite/Postgres 字段为文本，无需数据库结构迁移。写入、本地重新读取、outbox、云同步、每日汇总和好友完整共享均保留新状态。
 - 手表现有 `*Done` 布尔字段表示“已有记录”，显示“已记录”，不表示 `good` 或医学达标。手表空项仍按所示分档快捷填写；其他分档和“今日未排便”在手机填写。已记录项点按撤销。
 - 颜色选项为“棕色”和“其他或不确定”，分别使用现有 `normal/attention` 存储值。后一项只触发解释与条件式就医提醒，不自动诊断颜色异常或病因。
+- “偏硬、成形、偏稀”用于描述肉眼所见。三档保留原有存储含义，不换算成布里斯托大便分类的七个分型。
+- 结束记录和编辑记录使用相同的就医文案。勾选便血、疼痛或不适、内置“腹痛”、便色“其他或不确定”会按组合展示相应提示。自定义小信号保留原文，不从自由文本推断病情。
+- 每日汇总的“观察标记”按记录计数。便血、不适、小信号或便色“其他或不确定”可计入同一次标记。日历和趋势图用中性色标出这些观察，10 分钟虚线对应应用的计时提醒。
 
 ## 菊花抬当前行为
 
@@ -34,7 +37,7 @@
 - 首次手机练习先阅读适用性和动作说明：正常呼吸、向内向上轻提、避免夹臀/夹腿和腹部用力、充分放松、不适停止；以后仍可查看。确认阅读只表示了解操作，不是医学筛查。手表开始入口持续显示简短说明。
 - 首次开始有 3 秒准备。暂停、后台、离页和退出确认都停止计时及阶段提示，明确要求充分放松；回到前台不会自动继续。继续先执行完整放松段。未完整提示的动作不补记。
 - 阶段回调迟到超过 250 毫秒自动暂停。这是防止设备卡顿破坏提示节奏的工程阈值，不是医学标准。
-- “因不适停止”立即结束训练，再处理记录。反馈区分未反馈、无不适和有不适，历史未勾选不适的记录迁移为未反馈；记录仅说明用户反馈，不能推断身体状态。
+- 手机和手表上的“因不适停止”立即结束训练并保留此次不适反馈。此时说明先放松，练习时出现疼痛或不适持续、反复时，再次练习前咨询专业人员。其他结束方式仍允许选择反馈。历史未勾选不适的记录迁移为未反馈。
 - 结果读取本次开始时固定的参数和真实完成次数。不适结果不庆祝；手机结果页可暂停训练提醒，保留原时间，之后需用户主动开启。
 - 好友摘要仅表明当天已记录或未记录；提前结束并保存也算已记录。详细共享只增加记录数、完整组数、重复次数和时长，不共享个人目标、参数、不适反馈或结束原因。
 - 设置为长期配置，按资料隔离并同步到 Watch；提醒独立于目标，不因关闭目标自动关闭，不因少练增加提醒。配对真机与专业审校待验收，见[训练修复验收](./architecture/training-safety-acceptance.md)。
@@ -43,15 +46,19 @@
 
 | 主题 | 主要来源 | 应用方式 |
 | --- | --- | --- |
-| 盆底训练 | [NIDDK：Kegel Exercises](https://www.niddk.nih.gov/health-information/urologic-diseases/kegel-exercises)、[Cleveland Clinic：Kegel Exercises](https://my.clevelandclinic.org/health/articles/14611-kegel-exercises) | 适用性、充分放松、正确动作与个体化安排；不能将示例次数变成所有人的固定处方。 |
-| 便血与急诊信号 | [NHS：Rectal bleeding](https://www.nhs.uk/symptoms/bleeding-from-the-bottom-rectal-bleeding/)、[Mayo Clinic：Rectal bleeding](https://www.mayoclinic.org/symptoms/rectal-bleeding/basics/causes/sym-20050740) | 按症状区分紧急程度，使用当地急诊/急救表述，不直接搬用英国服务号码。 |
+| 盆底训练 | [NIDDK 盆底练习](https://www.niddk.nih.gov/health-information/urologic-diseases/kegel-exercises)、[普利茅斯大学医院盆底放松说明](https://www.plymouthhospitals.nhs.uk/display-pil/pil-pelvic-floor-relaxation-5338/)、[克利夫兰诊所盆底练习答疑](https://my.clevelandclinic.org/health/articles/14611-kegel-exercises) | 练习须能收缩也能放松。盆底疼痛或排空困难需考虑个体适用性，练习中出现疼痛应寻求专业指导。 |
+| 便血与便色 | [NHS 便血指引](https://www.nhs.uk/symptoms/bleeding-from-the-bottom-rectal-bleeding/)、[妙佑医疗国际便血就医指引](https://www.mayoclinic.org/zh-hans/symptoms/rectal-bleeding/basics/causes/sym-20050740)、[消化道出血](https://www.mayoclinic.org/zh-hans/diseases-conditions/gastrointestinal-bleeding/symptoms-causes/syc-20372729)、[便色与食物、药物的关系](https://www.mayoclinic.org/zh-hans/diseases-conditions/diarrhea/expert-answers/stool-color/faq-20058080) | 区分少量血迹、暗红便和血性腹泻、柏油样便、流血不止及伴随全身症状。采用当地急诊与急救的通用表述。 |
+| 腹痛 | [NHS 腹痛指引](https://www.nhs.uk/symptoms/stomach-ache/)、[Mayo Clinic 腹痛就医指引](https://www.mayoclinic.org/symptoms/abdominal-pain/basics/causes/sym-20050728)、[NIDDK 便秘症状](https://www.niddk.nih.gov/health-information/digestive-diseases/constipation/symptoms-causes) | 剧烈腹痛或腹痛伴完全停止排便排气时立即急诊。原有腹痛突然明显加重需要当天评估，持续或反复疼痛应尽快联系医生。 |
+| 粪便形态 | [NHS England 大便形态图](https://www.england.nhs.uk/wp-content/uploads/2023/07/Bristol-stool-chart-for-carer-web-version.pdf) | 采用硬块、成条、糊状或水样等可见特征帮助填写，不由单次形态推断疾病。 |
 | 如厕习惯 | [NIDDK：Hemorrhoids symptoms and causes](https://www.niddk.nih.gov/health-information/digestive-diseases/hemorrhoids/symptoms-causes) | 避免久坐马桶和持续用力；该资料不为应用的分钟分档提供医学安全界限。 |
 | 饮水 | [中国居民膳食指南（2022）：规律进餐，足量饮水](https://dg.cnsoc.org/article/04/wDCyy7cWSJCN6pwKHOo5Dw.html)、[NIDDK：CKD 饮食与液体](https://www.niddk.nih.gov/health-information/kidney-disease/chronic-kidney-disease-ckd/healthy-eating-adults-chronic-kidney-disease) | 保留温和气候、低身体活动量等条件；需限液的人遵循个人医嘱。 |
-| 饮食构成 | [国家卫健委：膳食纤维与膳食指南说明](https://www.nhc.gov.cn/wjw/jiany/202301/bd6c614391274ebd955fc9018f2032a2.shtml) | 餐次仅作为粗略记录，不推算实际纤维摄入量。 |
-| 活动 | [WHO：身体活动与久坐指南](https://www.who.int/europe/publications/i/item/9789240014886) | 运动建议包含强度和每周累计量，不能由几次起身或一个日时长分档判定整体达标。 |
+| 饮食构成 | [NIDDK 膳食纤维与食物选择](https://www.niddk.nih.gov/health-information/digestive-diseases/constipation/eating-diet-nutrition) | 蔬果、全谷、豆类可以提供纤维。逐步增加有助于适应，餐次分档仅作粗略记录。 |
+| 活动 | [世界卫生组织身体活动说明](https://www.who.int/zh/news-room/fact-sheets/detail/physical-activity) | 运动建议包含强度和每周累计量，单日记录涵盖多种身体活动方式。 |
 | 排便频率 | [University Hospitals Sussex NHS：Constipation](https://www.uhsussex.nhs.uk/resources/constipation-ed/) | 不要求每天排便；结合个人既往习惯及持续变化、伴随症状理解记录。 |
 
 ## 验证与后续维护
+
+医学提示的回归用例覆盖单独勾选腹痛、多个症状同时出现、仅记录便色不确定、自由文本不触发分诊，以及因不适停练后保存和恢复反馈。更新就医文案时，还须核对每一档紧急程度和对应行动是否与来源一致。
 
 自动检查覆盖新状态的存储、读取、outbox、下载落库、汇总、共享契约和其他字段拒绝非法状态。Postgres 集成用例需通过 `DATABASE_URL` 配置专用测试数据库才运行，未运行时不能视为真实服务联调通过。
 

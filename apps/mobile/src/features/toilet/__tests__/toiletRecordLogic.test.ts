@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  acutePainGuidance,
+  bloodTraceGuidance,
+  emergencyGuidance,
+  ongoingPainGuidance,
+  sameDayStoolGuidance,
+  stoolColorContext,
+  stoolColorGuidance,
+  tarryStoolGuidance,
+  worseningPainGuidance,
+} from '../../safety/healthGuidance';
+import {
+  builtInToiletSignals,
   createToiletRecordDraft,
+  getToiletRecordGuidance,
   isToiletStoolColor,
   MAX_TOILET_SIGNALS_PER_SESSION,
   normalizeToiletSignalLabel,
@@ -10,6 +23,42 @@ import {
 } from '../toiletRecordLogic';
 
 describe('toilet record logic', () => {
+  const noSymptoms = { bleeding: false, discomfort: false };
+
+  it('shows the same pain advice for the discomfort flag and the built-in abdominal pain entry', () => {
+    const abdominalPain = builtInToiletSignals.find((signal) => signal.label === '腹痛')!;
+    const painText = [acutePainGuidance, worseningPainGuidance, ongoingPainGuidance].join('\n\n');
+    expect(getToiletRecordGuidance({ ...noSymptoms, discomfort: true })).toBe(painText);
+    expect(getToiletRecordGuidance({ ...noSymptoms, signals: [abdominalPain] })).toBe(painText);
+    expect(getToiletRecordGuidance({ ...noSymptoms, discomfort: true, signals: [abdominalPain] })).toBe(painText);
+    expect(getToiletRecordGuidance({ ...noSymptoms, signals: [{ id: 'custom', label: '昨天没腹痛' }] })).toBeNull();
+  });
+
+  it('puts bleeding emergencies first and preserves pain advice when several observations apply', () => {
+    const text = getToiletRecordGuidance({ bleeding: true, discomfort: true, stoolColor: 'attention' });
+    expect(text?.split('\n\n')).toEqual([
+      emergencyGuidance,
+      acutePainGuidance,
+      tarryStoolGuidance,
+      sameDayStoolGuidance,
+      worseningPainGuidance,
+      ongoingPainGuidance,
+      bloodTraceGuidance,
+    ]);
+  });
+
+  it('keeps unfamiliar colors conditional and independent of the pain flag', () => {
+    expect(getToiletRecordGuidance({ ...noSymptoms, stoolColor: 'attention' })).toBe(stoolColorGuidance);
+    const combined = getToiletRecordGuidance({ ...noSymptoms, discomfort: true, stoolColor: 'attention' });
+    expect(combined).toContain(stoolColorContext);
+    expect(combined).toContain(tarryStoolGuidance);
+    expect(combined).toContain(sameDayStoolGuidance);
+    expect(combined).toContain(acutePainGuidance);
+    expect(combined).toContain(ongoingPainGuidance);
+    expect(getToiletRecordGuidance({ ...noSymptoms, stoolColor: 'normal' })).toBeNull();
+    expect(getToiletRecordGuidance(noSymptoms)).toBeNull();
+  });
+
   it('keeps sessions editable with empty optional details', () => {
     const draft = createToiletRecordDraft({
       bleeding: false,

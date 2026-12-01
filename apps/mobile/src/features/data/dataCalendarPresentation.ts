@@ -38,7 +38,7 @@ export function buildDataCalendarMarkedDates(
           color:
             summary.toilet.sessionCount > 0
               ? summary.toilet.attentionCount > 0
-                ? colors.danger
+                ? colors.text
                 : colors.warning
               : colors.border,
           key: 'toilet',
@@ -64,7 +64,8 @@ export function getDataCalendarRange(summaries: DailyActivitySummary[], today: s
 
 function buildAccessibilityLabel(summary: DailyActivitySummary) {
   const [year, month, day] = summary.date.split('-');
-  return `${Number(year)} 年 ${Number(month)} 月 ${Number(day)} 日，训练 ${summary.training.sessionCount} 条记录，完成 ${summary.training.completedSessionCount} 组，小账本 ${summary.habit.completionCount} 项，蹲会儿 ${summary.toilet.sessionCount} 次，查看详情`;
+  const observations = summary.toilet.attentionCount > 0 ? '，含排便观察标记' : '';
+  return `${Number(year)} 年 ${Number(month)} 月 ${Number(day)} 日，训练 ${summary.training.sessionCount} 条记录，完成 ${summary.training.completedSessionCount} 组，小账本 ${summary.habit.completionCount} 项，蹲会儿 ${summary.toilet.sessionCount} 次${observations}，查看详情`;
 }
 
 function monthOrdinal(monthKey: string) {

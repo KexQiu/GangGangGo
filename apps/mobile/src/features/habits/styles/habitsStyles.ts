@@ -151,6 +151,12 @@ export function createStyles(colors: ThemeColors) {
       fontWeight: '600',
       lineHeight: 18,
     },
+    careNote: {
+      color: colors.text,
+      fontSize: 14,
+      lineHeight: 21,
+      marginTop: 6,
+    },
     footnote: {
       color: colors.textSubtle,
       fontSize: 12,

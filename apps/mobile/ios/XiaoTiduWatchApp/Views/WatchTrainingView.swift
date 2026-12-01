@@ -1,6 +1,8 @@
 import SwiftUI
 import WatchKit
 
+private let trainingDiscomfortGuidance = "先停止练习，充分放松。如果练习时出现疼痛，或不适持续、反复出现，请在再次练习前咨询医生或盆底康复专业人员。"
+
 struct WatchTrainingView: View {
   @EnvironmentObject private var session: WatchSessionManager
   @State private var selectedModeId = "beginner"
@@ -21,10 +23,12 @@ struct WatchTrainingView: View {
             Text(
               "\(record.completedRepetitions)/\(record.plan.repetitions) 次 · \(record.durationSeconds) 秒"
             )
-            Text(
-              record.feedback == "reported" ? "有不适时停止练习，咨询专业人员。可在手机暂停训练提醒。" : "记录不代表动作质量或训练量适合个人。"
-            )
-            .font(.caption2)
+            if record.feedback == "reported" || record.endReason == "discomfort" {
+              Text(trainingDiscomfortGuidance).font(.caption2)
+              Text("可在手机暂停训练提醒。").font(.caption2)
+            } else {
+              Text("计时只能记录节奏和次数，无法判断动作质量。").font(.caption2)
+            }
             Text(deliveryText).font(.caption2)
             Button("返回选择") {
               completedRecord = nil
@@ -40,8 +44,12 @@ struct WatchTrainingView: View {
               Text(
                 "\(record.completedRepetitions)/\(record.plan.repetitions) 次 · \(record.durationSeconds) 秒"
               ).font(.caption)
-              Text("本次有没有不适？可跳过。离开时保留已有反馈并保存。").font(.caption2)
-              if !current.submissionLocked {
+              if record.endReason == "discomfort" || record.feedback == "reported" {
+                Text(trainingDiscomfortGuidance).font(.caption2)
+              } else {
+                Text("本次练习有没有不适？可以跳过。离开时会保存已有记录。").font(.caption2)
+              }
+              if !current.submissionLocked && record.endReason != "discomfort" {
                 Button("无不适，保存") { Task { await saveRecord(feedback: "none") } }
                 Button("有不适，保存") { Task { await saveRecord(feedback: "reported") } }
               }
@@ -190,7 +198,7 @@ struct WatchTrainingView: View {
     guard !saving, var current = trainingSession, var record = current.record else { return }
     saving = true
     defer { saving = false }
-    if let feedback, !current.submissionLocked { record.feedback = feedback }
+    if let feedback, !current.submissionLocked, record.endReason != "discomfort" { record.feedback = feedback }
     current.record = record
     current.submissionLocked = true
     trainingSession = current
@@ -231,10 +239,13 @@ private struct TrainingModePicker: View {
           .font(.headline)
           .padding(.horizontal, 2)
 
-        Text("盆底肌练习并非人人适合。已有盆底疼痛、排尿排便困难或盆底过紧时，先咨询专业人员；术后、孕产期按专业建议安排。")
+        Text("有盆底疼痛、排尿或排便困难，或已知盆底肌过紧，先咨询医生或盆底康复专业人员。术后或孕产期按专业建议安排。")
           .font(.caption2)
           .foregroundStyle(.secondary)
-        Text("正常呼吸，向内向上轻提，别夹臀、夹腿或用腹部发力，然后充分放松。疼痛或不适加重时就停下。看过说明只表示知道怎么做，无法判断你适不适合练。想调节奏，可以去手机上改。")
+        Text("想象要忍住排气，轻轻向内、向上提，腹部、臀部和大腿保持放松，自然呼吸。排尿时不要练。")
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+        Text("每次完全松开后再收缩。提示太快可以暂停，也可在手机延长放松时间。出现疼痛或其他不适就停下。")
           .font(.caption2)
           .foregroundStyle(.secondary)
 
@@ -324,7 +335,7 @@ private struct TrainingSessionContent: View {
           .font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
           ProgressView(value: snapshot.progress).tint(.green)
           Text("已完成 \(session.completedRepetitions)/\(session.mode.rounds) 次").font(.caption)
-          Text(session.isPaused ? "停止收缩，充分放松，正常呼吸。" : "正常呼吸，轻轻提起后充分放松。").font(.caption2)
+          Text(session.isPaused ? "停止收缩，充分放松，正常呼吸。" : "正常呼吸。来不及放松就暂停，有疼痛或其他不适就停下。").font(.caption2)
           if session.interrupted { Text("节奏已中断，不会补记次数。").font(.caption2) }
           if !canResume { Text("旧日期进度或当前权限不可继续，可结束并保留记录。").font(.caption2) }
           Button(session.isPaused ? "继续，先放松" : "暂停") { onTogglePause() }.disabled(

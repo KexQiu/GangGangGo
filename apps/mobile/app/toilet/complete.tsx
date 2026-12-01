@@ -10,7 +10,7 @@ import { PageHeader } from '../../src/components/PageHeader';
 import { Screen } from '../../src/components/Screen';
 import { useAuthStore } from '../../src/features/account/authStore';
 import { ToiletRecordForm } from '../../src/features/toilet/ToiletRecordForm';
-import { createToiletRecordDraft } from '../../src/features/toilet/toiletRecordLogic';
+import { createToiletRecordDraft, getToiletRecordGuidance } from '../../src/features/toilet/toiletRecordLogic';
 import {
   discardPendingToiletRecord,
   getPendingToiletRecord,
@@ -101,7 +101,9 @@ export default function ToiletCompleteScreen() {
       await useToiletStore.getState().hydrate();
       authSessionContext.assertGeneration(entry.generation);
       if (active.current) {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (!getToiletRecordGuidance(values)) {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
         router.replace(routes.home);
       }
     } finally {

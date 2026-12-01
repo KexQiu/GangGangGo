@@ -20,7 +20,7 @@ export const trainingPresets: TrainingPreset[] = [
   {
     id: 'quick',
     name: '短收缩节奏',
-    description: '收缩 1 秒，再放松 1 秒。这个节奏和较长的节奏，练习量不一样。',
+    description: '短暂收缩后完全松开。如果下一次提示响起时还没放松，可以暂停，或在设置里延长放松时间。',
     contractSeconds: 1,
     relaxSeconds: 1,
     repetitions: 16,

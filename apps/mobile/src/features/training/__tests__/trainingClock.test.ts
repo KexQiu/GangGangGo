@@ -136,7 +136,8 @@ it('persists the same ended draft, feedback and times across restart and retries
   boundary(timer);
   now += 1000;
   const record = timer.finish('discomfort');
-  timer.setFeedback('reported');
+  expect(timer.setFeedback('none').feedback).toBe('reported');
+  expect(timer.setFeedback('unanswered').feedback).toBe('reported');
   wall = new Date('2026-09-30T00:00:00Z');
   const restored = create('quick', saved);
   restored.resume();

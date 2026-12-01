@@ -41,7 +41,7 @@ export default function ToiletScreen() {
           </View>
           <Text style={styles.startTitle}>小花开始值班</Text>
           <Text style={styles.startText}>
-            办完就收工，不用等提醒。小花会在 5、10、15、20 分钟提醒你，别把这些时间当成安全上限。
+            有便意时再坐下，排完就起身。暂时排不出来时可以稍后再试。5、10、15、20 分钟是计时提醒，无需等到提醒才离开。
           </Text>
         </AppCard>
         <AppButton onPress={timer.startTimer}>开始计时</AppButton>
@@ -103,6 +103,6 @@ function getStageHintText(stage: ToiletTimerStage): string {
       return '已持续 20 分钟，请先结束，稍后有便意再尝试。';
     case 'normal':
     default:
-      return '到 5 分钟时，小花会提醒你看一眼时间。';
+      return '第一次提醒在 5 分钟。排完或没了便意，随时可以收工。';
   }
 }

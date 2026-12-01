@@ -67,7 +67,7 @@ function habitColor(day: FriendSharedDay, colors: ThemeColors) {
 function toiletColor(day: FriendSharedDay, colors: ThemeColors) {
   if (day.toilet.level === 'none') return colors.border;
   if (!day.toilet.toiletRecorded) return colors.textSubtle;
-  return day.toilet.level === 'detailed' && day.toilet.attentionCount > 0 ? colors.danger : colors.warning;
+  return day.toilet.level === 'detailed' && day.toilet.attentionCount > 0 ? colors.text : colors.warning;
 }
 
 function buildAccessibilityLabel(day: FriendSharedDay) {
@@ -87,6 +87,7 @@ function habitLabel(day: FriendSharedDay) {
 
 function toiletLabel(day: FriendSharedDay) {
   if (day.toilet.level === 'none') return '蹲会儿未分享';
+  if (day.toilet.level === 'detailed' && day.toilet.attentionCount > 0) return '蹲会儿已记录，含排便观察标记';
   return day.toilet.toiletRecorded ? '蹲会儿已记录' : '蹲会儿未记录';
 }
 

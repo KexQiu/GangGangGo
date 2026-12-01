@@ -8,6 +8,7 @@ import type { FriendDataLevel, FriendSharedDay } from '@xiaotidu/contracts';
 import { AppSheet } from '../../components/AppSheet';
 import { useAppTheme } from '../../theme/themeProvider';
 import { getHabitLevelStandard } from '../habits/habitStandards';
+import { toiletObservationDescription } from '../account/dataDisclosure';
 
 const levelCopy: Record<FriendDataLevel, string> = {
   detailed: '每日详情',
@@ -156,8 +157,11 @@ export function FriendDataDetailModal({ day, onClose }: Props) {
                 <View style={styles.noticeRow}>
                   <Text style={styles.noticeText}>达到10分钟 {displayedDay.toilet.longSessionCount} 次</Text>
                   <View style={styles.noticeDivider} />
-                  <Text style={styles.noticeText}>需留意 {displayedDay.toilet.attentionCount} 次</Text>
+                  <Text style={styles.noticeText}>有观察标记 {displayedDay.toilet.attentionCount} 次</Text>
                 </View>
+                {displayedDay.toilet.attentionCount > 0 ? (
+                  <Text style={styles.summaryCopy}>{toiletObservationDescription}</Text>
+                ) : null}
                 <DetailTags day={displayedDay} />
               </>
             )}

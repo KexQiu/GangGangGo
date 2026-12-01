@@ -10,7 +10,11 @@ import { AppSheet } from '../../../src/components/AppSheet';
 import { PageSection, PageStack } from '../../../src/components/PageStack';
 import { ProfileAvatar } from '../../../src/components/ProfileAvatar';
 import { Screen } from '../../../src/components/Screen';
-import { describeDisclosureFields, friendDisclosureFields } from '../../../src/features/account/dataDisclosure';
+import {
+  describeDisclosureFields,
+  friendDisclosureFields,
+  toiletObservationDescription,
+} from '../../../src/features/account/dataDisclosure';
 import { FriendDataCalendar } from '../../../src/features/friends/FriendDataCalendar';
 import { FriendDataDetailModal } from '../../../src/features/friends/FriendDataDetailModal';
 import {
@@ -280,7 +284,7 @@ function DataPrivacySheet({
           </Text>
           {item.field === 'toiletLevel' ? (
             <Text style={styles.permissionDescription}>
-              有便血、不适、小信号，或颜色选了「其他或不确定」的记录，都会算作「需留意」。选「看每日详情」时，对方会看到你写的小信号原文。分享前，先确认下这些内容愿不愿意给对方看。
+              {toiletObservationDescription}选「看每日详情」时，对方也会看到你写的小信号原文。
             </Text>
           ) : null}
           <View style={styles.choiceRow}>

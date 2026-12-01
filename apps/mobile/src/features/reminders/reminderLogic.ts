@@ -81,11 +81,11 @@ export function getReminderCopy(kind: ReminderKind, privacyMode: boolean) {
 
   return privacyMode
     ? {
-        body: '先放一放手头的事，起来走两步吧。',
+        body: '方便的话，放一放手头的事，活动一下身体。',
         title: '换个姿势',
       }
     : {
-        body: '起来走一分钟，回来再接着忙。',
+        body: '如果已经坐了一阵，可以走动一下，或坐着活动手臂。',
         title: '久坐暂停',
       };
 }

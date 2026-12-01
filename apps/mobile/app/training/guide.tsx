@@ -32,9 +32,9 @@ export default function TrainingGuideScreen() {
       <View style={{ gap: 16 }}>
         {[
           trainingEligibilityGuidance,
-          '想象轻轻忍住排气，感觉盆底向内、向上提起。保持正常呼吸，不夹臀、不收腹、不向下用力。不要反复中断排尿来练习。',
-          '收缩后完全松开。如果不能判断是否用对肌肉，或无法充分放松，请先咨询盆底康复专业人员。',
+          '找个舒服的姿势，想象要忍住排气，感觉肛门周围轻轻向内、向上提起。排尿时不要做这项练习。',
           trainingSafetyGuidance,
+          '每次都等肌肉完全松开再收缩。如果提示太快，可以暂停，或在训练设置里延长放松时间。找不到用力的位置或反复难以放松时，请先咨询盆底康复专业人员。',
         ].map((text) => (
           <AppCard key={text}>
             <Text style={{ color: colors.text, lineHeight: 24 }}>{text}</Text>

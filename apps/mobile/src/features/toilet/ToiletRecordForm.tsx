@@ -11,7 +11,7 @@ import {
   listToiletSignalPresets,
 } from '../../storage/repositories/toiletRepository';
 import { useAppTheme } from '../../theme/themeProvider';
-import { emergencyGuidance, medicalGuidance, stoolColorGuidance } from '../safety/healthGuidance';
+import { stoolColorGuidance } from '../safety/healthGuidance';
 import {
   DurationPickerSheet,
   OptionalChoiceRow,
@@ -23,6 +23,7 @@ import {
 import { isLongToiletSession, formatToiletDuration } from './toiletLogic';
 import {
   builtInToiletSignals,
+  getToiletRecordGuidance,
   MAX_TOILET_SIGNALS_PER_SESSION,
   normalizeToiletSignalLabel,
   toiletStoolColorOptions,
@@ -110,21 +111,19 @@ export function ToiletRecordForm({
   const availableSignals = useMemo(() => [...builtInToiletSignals, ...customSignals], [customSignals]);
   const durationMinuteOptions = useMemo(() => createDurationMinuteOptions(durationSeconds), [durationSeconds]);
   const currentDuration = durationSeconds;
-  const hasRedFlag = bleeding || discomfort;
-  const needsColorGuidance = stoolColor === 'attention';
-  const safetyText = hasRedFlag
-    ? `${medicalGuidance}${emergencyGuidance}`
-    : needsColorGuidance
-      ? `${stoolColorGuidance}${emergencyGuidance}`
-      : null;
+  const symptoms = { bleeding, discomfort, signals };
+  const symptomText = getToiletRecordGuidance(symptoms);
+  const safetyText = getToiletRecordGuidance({ ...symptoms, stoolColor });
   const hasLongToilet = isLongToiletSession(currentDuration);
   const supplementalCount =
     Number(Boolean(stoolShape)) + Number(Boolean(stoolColor)) + signals.length + Number(discomfort) + Number(bleeding);
-  const supplementalSummary = hasRedFlag
-    ? `已补充 ${supplementalCount} 项 · 需要优先留意`
-    : supplementalCount > 0
-      ? `已补充 ${supplementalCount} 项，可随时再改`
-      : '形状、颜色、小信号与需要留意';
+  const supplementalSummary =
+    supplementalCount > 0 ? `已补充 ${supplementalCount} 项，可随时再改` : '可记便血、疼痛、便的形状和颜色';
+
+  function openSafetyFromSheet() {
+    setIsDetailSheetVisible(false);
+    onOpenSafety?.();
+  }
 
   useEffect(() => {
     onDraftChange?.({ bleeding, discomfort, durationSeconds, feeling, signals, stoolColor, stoolShape });
@@ -297,33 +296,31 @@ export function ToiletRecordForm({
       </View>
 
       <Pressable
-        accessibilityHint="填写形状、颜色、小信号或需要优先留意的情况"
+        accessibilityHint="填写便血、疼痛、便的形状、颜色或其他观察"
         accessibilityLabel="补充记录，可选"
         accessibilityRole="button"
         accessibilityState={{ expanded: isDetailSheetVisible }}
         onPress={() => setIsDetailSheetVisible(true)}
         style={({ pressed }) => [
           styles.supplementCard,
-          hasRedFlag ? styles.supplementCardDanger : null,
+          bleeding ? styles.supplementCardDanger : null,
           pressed ? styles.pressed : null,
         ]}
       >
-        <View style={[styles.supplementIcon, hasRedFlag ? styles.supplementIconDanger : null]}>
-          {hasRedFlag ? (
+        <View style={[styles.supplementIcon, bleeding ? styles.supplementIconDanger : null]}>
+          {bleeding ? (
             <AlertTriangle color={colors.danger} size={19} strokeWidth={2.5} />
           ) : (
             <Plus color={colors.primaryPressed} size={20} strokeWidth={2.5} />
           )}
         </View>
         <View style={styles.supplementCopy}>
-          <Text style={[styles.supplementTitle, hasRedFlag ? styles.supplementTitleDanger : null]}>
-            补充记录（可选）
-          </Text>
+          <Text style={[styles.supplementTitle, bleeding ? styles.supplementTitleDanger : null]}>补充记录（可选）</Text>
           <Text numberOfLines={1} style={styles.supplementCaption}>
             {supplementalSummary}
           </Text>
         </View>
-        <Text style={[styles.supplementAction, hasRedFlag ? styles.supplementActionDanger : null]}>填写</Text>
+        <Text style={[styles.supplementAction, bleeding ? styles.supplementActionDanger : null]}>填写</Text>
       </Pressable>
 
       {safetyText ? (
@@ -331,7 +328,14 @@ export function ToiletRecordForm({
           buttonLabel="安全与就医说明"
           onOpenSafety={onOpenSafety}
           text={safetyText}
-          tone={hasRedFlag ? 'danger' : 'warning'}
+          tone={bleeding ? 'danger' : symptomText ? 'warning' : 'info'}
+        />
+      ) : hasLongToilet ? (
+        <SafetyCard
+          buttonLabel="查看如厕注意事项"
+          onOpenSafety={onOpenSafety}
+          text="这次计时已满 10 分钟。如果暂时排不出来，可以先起身，有便意时再试。排便时避免持续用力。"
+          tone="warning"
         />
       ) : null}
 
@@ -380,6 +384,9 @@ export function ToiletRecordForm({
             options={toiletStoolShapeOptions}
             value={stoolShape}
           />
+          <Text style={styles.signalCaption}>
+            按外观粗略记录即可。干硬的小颗粒可选偏硬，柔软的条状便可选成形，糊状或水样便可选偏稀。
+          </Text>
           <View style={styles.detailDivider} />
           <OptionalChoiceRow
             label="颜色"
@@ -389,7 +396,14 @@ export function ToiletRecordForm({
           />
         </AppCard>
 
-        <Text style={styles.signalCaption}>{stoolColorGuidance}</Text>
+        {stoolColor === 'attention' && !symptomText ? (
+          <SafetyCard
+            buttonLabel="查看安全说明"
+            onOpenSafety={onOpenSafety && openSafetyFromSheet}
+            text={stoolColorGuidance}
+            tone="info"
+          />
+        ) : null}
 
         <View style={styles.signalHeader}>
           <View style={styles.signalHeaderCopy}>
@@ -473,32 +487,25 @@ export function ToiletRecordForm({
         <Text style={styles.sheetSectionTitle}>需要优先留意</Text>
         <View style={styles.priorityGrid}>
           <PrioritySignalChoice
-            description="记录疼痛或不适；剧烈或持续加重时及时就医。"
+            description="可记录腹部或肛门周围的疼痛、不适。"
             onPress={() => setDiscomfort((current) => !current)}
             selected={discomfort}
             title="疼痛或不适"
           />
           <PrioritySignalChoice
-            description="包括纸上或便中的血迹，不必等到出血量大才记录。"
+            description="包括纸上、便中或马桶里看到的血。"
             onPress={() => setBleeding((current) => !current)}
             selected={bleeding}
             title="便血或血迹"
           />
         </View>
 
-        {safetyText ? (
+        {symptomText && safetyText ? (
           <SafetyCard
             buttonLabel="查看安全说明"
-            onOpenSafety={onOpenSafety}
+            onOpenSafety={onOpenSafety && openSafetyFromSheet}
             text={safetyText}
-            tone={hasRedFlag ? 'danger' : 'warning'}
-          />
-        ) : hasLongToilet ? (
-          <SafetyCard
-            buttonLabel="查看如厕注意事项"
-            onOpenSafety={onOpenSafety}
-            text="这次如厕已达到 10 分钟。避免长时间坐着或持续用力；提醒时间不是医学安全线。"
-            tone="warning"
+            tone={bleeding ? 'danger' : 'warning'}
           />
         ) : null}
 

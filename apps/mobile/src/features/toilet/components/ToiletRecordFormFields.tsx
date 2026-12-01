@@ -1,4 +1,4 @@
-import { AlertTriangle, Smile } from 'lucide-react-native';
+import { AlertTriangle, Info, Smile } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -346,20 +346,25 @@ export function SafetyCard({
   buttonLabel: string;
   onOpenSafety?: () => void;
   text: string;
-  tone: 'danger' | 'warning';
+  tone: 'danger' | 'info' | 'warning';
 }) {
   const { colors } = useAppTheme();
   const styles = createToiletRecordFormStyles(colors);
-  const color = tone === 'danger' ? colors.danger : colors.warning;
+  const Icon = tone === 'info' ? Info : AlertTriangle;
+  const cardStyle = { danger: styles.safetyCardDanger, info: styles.safetyCardInfo, warning: styles.safetyCardWarning }[
+    tone
+  ];
 
   return (
-    <AppCard style={[styles.safetyCard, tone === 'danger' ? styles.safetyCardDanger : styles.safetyCardWarning]}>
+    <AppCard style={[styles.safetyCard, cardStyle]}>
       <View style={styles.safetyHeader}>
-        <AlertTriangle color={color} size={22} strokeWidth={2.4} />
-        <Text style={styles.safetyText}>{text}</Text>
+        <Icon color={colors[tone]} size={22} strokeWidth={2.4} />
+        <Text accessibilityLiveRegion="polite" style={styles.safetyText}>
+          {text}
+        </Text>
       </View>
       {onOpenSafety ? (
-        <AppButton onPress={onOpenSafety} variant={tone === 'danger' ? 'secondary' : 'warning'}>
+        <AppButton onPress={onOpenSafety} variant={tone === 'warning' ? 'warning' : 'secondary'}>
           {buttonLabel}
         </AppButton>
       ) : null}

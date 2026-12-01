@@ -80,7 +80,7 @@ struct WatchToiletView: View {
         WKInterfaceDevice.current().play(.success)
         session.sendToiletAction("finish", elapsedSeconds: elapsedSeconds)
       }
-      Button("再等等", role: .cancel) {}
+      Button("取消", role: .cancel) {}
     } message: {
       Text("会把当前蹲会儿记录发给 iPhone。")
     }
@@ -130,7 +130,7 @@ struct WatchToiletView: View {
     case .severeWarning:
       return "已经 20 分钟了，先结束，别再用力。"
     case .normal, .none:
-      return "正事办完就撤。"
+      return "排完就起身，没了便意也不用等提醒。"
     }
   }
 

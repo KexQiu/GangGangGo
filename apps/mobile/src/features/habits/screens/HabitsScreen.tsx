@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { useRouter } from 'expo-router';
 import { SquatIcon } from '../../../components/icons/SquatIcon';
 import type { AppIconProps } from '../../../components/icons/iconTypes';
 import {
@@ -32,7 +33,7 @@ import { habitStandards } from '../../../features/habits/habitStandards';
 import { getHabitStateLabel } from '../../../features/habits/habitPresentation';
 import { getHabitCheckInForDate, useHabitStore } from '../../../features/habits/habitStore';
 import { type HabitKey, type HabitRecordLevel } from '../../../features/habits/habitTypes';
-import { emergencyGuidance, medicalGuidance } from '../../safety/healthGuidance';
+import { emergencyGuidance } from '../../safety/healthGuidance';
 import { routes } from '../../../navigation/routes';
 import { useAppTheme } from '../../../theme/themeProvider';
 
@@ -50,6 +51,7 @@ const habitItems: Array<{
 }));
 
 export default function HabitsScreen() {
+  const router = useRouter();
   const today = getLocalDateKey();
   const checkIns = useHabitStore((state) => state.checkIns);
   const setHabitLevel = useHabitStore((state) => state.setHabitLevel);
@@ -177,15 +179,20 @@ export default function HabitsScreen() {
                   清除此项
                 </AppButton>
               ) : null}
+              {item.key === 'bowel' ? (
+                <>
+                  <Text style={styles.careNote}>{emergencyGuidance}</Text>
+                  <AppButton variant="secondary" onPress={() => router.push(routes.safety)}>
+                    查看便血和疼痛的就医提示
+                  </AppButton>
+                </>
+              ) : null}
             </AppCard>
           );
         })}
       </View>
 
-      <Text style={styles.footnote}>
-        分档仅用于日常记录，不是健康评分或医学达标标准。{medicalGuidance}
-        {emergencyGuidance}
-      </Text>
+      <Text style={styles.footnote}>每填写一项都计入记录数，四项记满表示当天的记录齐了。</Text>
     </Screen>
   );
 }

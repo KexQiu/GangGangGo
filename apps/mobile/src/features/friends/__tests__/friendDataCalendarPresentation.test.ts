@@ -27,12 +27,18 @@ describe('friend data calendar presentation', () => {
 
   it('uses domain colors only for granted data and flags detailed toilet attention', () => {
     const day = sharedDay('2026-07-22');
-
-    expect(buildFriendCalendarMarkedDates([day], themeColors.dark)[day.date]?.dots).toEqual([
+    const detailed = buildFriendCalendarMarkedDates([day], themeColors.dark)[day.date];
+    expect(detailed?.dots).toEqual([
       { color: themeColors.dark.primary, key: 'training' },
       { color: themeColors.dark.info, key: 'habit' },
-      { color: themeColors.dark.danger, key: 'toilet' },
+      { color: themeColors.dark.text, key: 'toilet' },
     ]);
+    expect(detailed?.accessibilityLabel).toContain('含排便观察标记');
+
+    day.toilet = { level: 'summary', toiletRecorded: true };
+    const summary = buildFriendCalendarMarkedDates([day], themeColors.dark)[day.date];
+    expect(summary?.dots?.[2]?.color).toBe(themeColors.dark.warning);
+    expect(summary?.accessibilityLabel).not.toContain('观察标记');
   });
 
   it('limits the calendar to the server-authorized history window', () => {

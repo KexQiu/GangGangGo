@@ -1,4 +1,15 @@
 import {
+  acutePainGuidance,
+  bloodTraceGuidance,
+  emergencyGuidance,
+  ongoingPainGuidance,
+  sameDayStoolGuidance,
+  stoolColorContext,
+  stoolColorGuidance,
+  tarryStoolGuidance,
+  worseningPainGuidance,
+} from '../safety/healthGuidance';
+import {
   type ToiletRecordDraft,
   type ToiletSession,
   type ToiletSignal,
@@ -9,6 +20,7 @@ import {
 export const MAX_CUSTOM_TOILET_SIGNAL_PRESETS = 8;
 export const MAX_TOILET_SIGNALS_PER_SESSION = 5;
 export const MAX_TOILET_SIGNAL_LABEL_LENGTH = 12;
+const abdominalPainSignalId = 'builtin-abdominal-pain';
 
 export const toiletStoolShapeOptions: Array<{ label: string; value: ToiletStoolShape }> = [
   { label: '偏硬', value: 'hard' },
@@ -22,7 +34,7 @@ export const toiletStoolColorOptions: Array<{ label: string; value: ToiletStoolC
 ];
 
 export const builtInToiletSignals: ToiletSignal[] = [
-  { id: 'builtin-abdominal-pain', label: '腹痛' },
+  { id: abdominalPainSignalId, label: '腹痛' },
   { id: 'builtin-bloating', label: '腹胀' },
   { id: 'builtin-incomplete', label: '排便不尽' },
   { id: 'builtin-frequency-change', label: '次数变化' },
@@ -34,6 +46,26 @@ const toiletStoolColorLabels: Record<ToiletStoolColor, string> = {
   attention: '其他或不确定',
   normal: '棕色',
 };
+
+export function getToiletRecordGuidance({
+  bleeding,
+  discomfort,
+  signals,
+  stoolColor,
+}: Pick<ToiletRecordDraft, 'bleeding' | 'discomfort' | 'signals' | 'stoolColor'>): string | null {
+  const hasPain = discomfort || signals?.some((signal) => signal.id === abdominalPainSignalId);
+  const hasColorNote = stoolColor === 'attention';
+  if (!bleeding && !hasPain) return hasColorNote ? stoolColorGuidance : null;
+
+  const messages: string[] = [];
+  if (bleeding) messages.push(emergencyGuidance);
+  if (hasPain) messages.push(acutePainGuidance);
+  if (bleeding || hasColorNote) messages.push(tarryStoolGuidance, sameDayStoolGuidance);
+  if (hasPain) messages.push(worseningPainGuidance, ongoingPainGuidance);
+  if (bleeding) messages.push(bloodTraceGuidance);
+  else if (hasColorNote) messages.push(stoolColorContext);
+  return messages.join('\n\n');
+}
 
 export function createToiletRecordDraft(session: ToiletSession): ToiletRecordDraft {
   return {

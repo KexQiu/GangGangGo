@@ -46,6 +46,25 @@ final class GangGangGoUITests: XCTestCase {
     )
   }
 
+  func testTrainingStopControlsStayVisibleAndSaveTheRecord() {
+    let app = launchApp()
+    waitForHome(in: app)
+    let training = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "菊花抬，")).firstMatch
+    tapWhenHittable(training, in: app)
+    let firstPlan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "开始 ")).firstMatch
+    tapWhenHittable(firstPlan, in: app)
+    let confirm = app.buttons["已了解，开始准备"]
+    if confirm.waitForExistence(timeout: 3) { tapWhenHittable(confirm, in: app) }
+    tapWhenHittable(app.buttons["因不适停止"], in: app)
+    XCTAssertTrue(app.staticTexts["已因不适停止练习"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["无不适，保存"].exists)
+    tapWhenHittable(app.buttons["保留不适反馈并保存"], in: app)
+    XCTAssertTrue(app.staticTexts["记录已保存"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "再次练习前咨询")).firstMatch.exists)
+    tapWhenHittable(app.buttons["查看安全与就医说明"], in: app)
+    XCTAssertTrue(app.staticTexts["立即寻求急诊帮助"].waitForExistence(timeout: 8))
+  }
+
   func testMockUsersCanJoinTeamWithoutLeakingAccountCache() {
     let app = launchApp()
     waitForHome(in: app)

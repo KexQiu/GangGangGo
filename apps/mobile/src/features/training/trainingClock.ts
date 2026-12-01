@@ -227,7 +227,7 @@ export class TrainingClock {
   }
   setFeedback(feedback: TrainingFeedback) {
     if (!this.checkpoint.draft) throw new Error('请先结束训练。');
-    if (this.submissionLocked) return this.checkpoint.draft;
+    if (this.submissionLocked || this.checkpoint.draft.endReason === 'discomfort') return this.checkpoint.draft;
     this.checkpoint.draft = { ...this.checkpoint.draft, feedback };
     this.save();
     return this.checkpoint.draft;

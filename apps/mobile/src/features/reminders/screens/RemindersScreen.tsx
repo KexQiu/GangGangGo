@@ -130,10 +130,10 @@ export default function RemindersScreen() {
       <Text style={styles.groupTitle}>久坐提醒</Text>
       <AppCard style={styles.settingsCard}>
         <SettingHeader
-          description="每天 09:00–21:00 提醒。每段可提醒的时间开始后，先等你选的间隔，再发第一条。"
+          description="每天 09:00–21:00 按时钟提醒，不监测坐了多久。每段可提醒的时间开始后，先等你选的间隔，再发第一条。"
           icon={PersonStanding}
           onValueChange={(enabled) => void setSedentaryEnabled(enabled)}
-          title="起身透气提醒"
+          title="定时活动提醒"
           value={settings.sedentaryEnabled}
         />
 

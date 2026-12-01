@@ -40,7 +40,7 @@ export function createCalendarListTheme(colors: ThemeColors): NonNullable<Calend
 export function createCalendarSurfaceStyles(colors: ThemeColors) {
   return StyleSheet.create({
     calendarCard: { marginBottom: 20, padding: 14 },
-    calendarLegend: { flexDirection: 'row', gap: 12, justifyContent: 'center', marginTop: 11 },
+    calendarLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center', marginTop: 11 },
     calendarList: { backgroundColor: 'transparent', height: standardCalendarHeight },
     calendarLoading: { height: standardCalendarHeight },
     calendarMonth: { paddingLeft: 0, paddingRight: 0 },

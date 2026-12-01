@@ -96,7 +96,7 @@ export const friendDisclosureFields = {
       feelingCounts: '各感受次数',
       shapeCounts: '各形状次数',
       colorCounts: '各颜色次数',
-      attentionCount: '需留意次数',
+      attentionCount: '带观察标记的记录数',
       signalCounts: '自定义小信号原文及各自出现次数',
     } satisfies SharedFields<'toilet', 'detailed'>,
   },
@@ -105,3 +105,6 @@ export const friendDisclosureFields = {
 export function describeDisclosureFields(fields: Record<string, string>) {
   return [...new Set(Object.values(fields))].join('、');
 }
+
+export const toiletObservationDescription =
+  '便血、不适、小信号中选了任一项，或将便色记为「其他或不确定」，这条记录就计一次观察标记。';

@@ -7,7 +7,7 @@ import { AppCard } from '../../src/components/AppCard';
 import { AppTopBar } from '../../src/components/AppTopBar';
 import { PageHeader } from '../../src/components/PageHeader';
 import { Screen } from '../../src/components/Screen';
-import { trainingSafetyGuidance } from '../../src/features/safety/healthGuidance';
+import { trainingDiscomfortGuidance } from '../../src/features/safety/healthGuidance';
 import { getTrainingPreset } from '../../src/features/training/presets';
 import { formatTrainingDuration, formatTrainingEndReason } from '../../src/features/training/trainingLogic';
 import type { TrainingSession } from '../../src/features/training/trainingTypes';
@@ -23,6 +23,7 @@ export default function TrainingCompleteScreen() {
   const [session, setSession] = useState<TrainingSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reminder = useReminderStore();
+  const hadDiscomfort = session?.feedback === 'reported' || session?.endReason === 'discomfort';
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
   useEffect(() => {
@@ -82,17 +83,19 @@ export default function TrainingCompleteScreen() {
           </Text>
         </AppCard>
       )}
-      <AppCard style={styles.safetyCard}>
-        <Text style={styles.safetyText}>{trainingSafetyGuidance}</Text>
-      </AppCard>
-      {session?.feedback === 'reported' && (
-        <AppButton
-          disabled={reminder.isSyncing || !reminder.settings.kegelEnabled}
-          variant="warning"
-          onPress={() => void reminder.updateSettings({ kegelEnabled: false })}
-        >
-          {reminder.settings.kegelEnabled ? '暂停训练提醒' : '训练提醒已关闭，需手动开启'}
-        </AppButton>
+      {hadDiscomfort && (
+        <>
+          <AppCard style={styles.safetyCard}>
+            <Text style={styles.safetyText}>{trainingDiscomfortGuidance}</Text>
+          </AppCard>
+          <AppButton
+            disabled={reminder.isSyncing || !reminder.settings.kegelEnabled}
+            variant="warning"
+            onPress={() => void reminder.updateSettings({ kegelEnabled: false })}
+          >
+            {reminder.settings.kegelEnabled ? '暂停训练提醒' : '训练提醒已关闭，需手动开启'}
+          </AppButton>
+        </>
       )}
       {(error || reminder.error) && (
         <Text accessibilityRole="alert" style={styles.safetyText}>

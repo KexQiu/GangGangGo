@@ -346,6 +346,10 @@ export function createToiletRecordFormStyles(colors: ThemeColors) {
       backgroundColor: colors.dangerSoft,
       borderColor: colors.danger,
     },
+    safetyCardInfo: {
+      backgroundColor: colors.infoSoft,
+      borderColor: colors.border,
+    },
     safetyCardWarning: {
       backgroundColor: colors.warningSoft,
       borderColor: colors.warning,

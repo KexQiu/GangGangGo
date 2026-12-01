@@ -183,7 +183,7 @@ export function HabitQuickCheckInCard({ compact = false, showDetailsButton = tru
                   ? '打开详情，按实际情况修改或清除记录。'
                   : action === 'clear'
                     ? '再点一下会撤销这一项。'
-                    : `点一下记为${habitStandards[item.key].levels.good.label}，其他分档可在详情中填写。`
+                    : `点一下记为${targetLabel}，其他分档可在详情中填写。`
               }
               accessibilityLabel={`${item.title}，${recorded ? `已记录，${stateLabel}` : stateLabel}`}
               accessibilityState={{ selected: recorded }}

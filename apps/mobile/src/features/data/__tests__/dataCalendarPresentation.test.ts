@@ -15,7 +15,7 @@ describe('data calendar presentation', () => {
     ]);
   });
 
-  it('maps each activity marker and gives toilet attention the danger color', () => {
+  it('marks toilet observations without assigning a medical severity', () => {
     const active = summary('2026-07-22');
     active.training.completedSessionCount = 2;
     active.training.sessionCount = 3;
@@ -28,10 +28,10 @@ describe('data calendar presentation', () => {
     expect(markedDates['2026-07-22']?.dots).toEqual([
       { color: themeColors.dark.primary, key: 'training' },
       { color: themeColors.dark.info, key: 'habit' },
-      { color: themeColors.dark.danger, key: 'toilet' },
+      { color: themeColors.dark.text, key: 'toilet' },
     ]);
     expect(markedDates['2026-07-22']?.accessibilityLabel).toContain(
-      '训练 3 条记录，完成 2 组，小账本 3 项，蹲会儿 1 次',
+      '训练 3 条记录，完成 2 组，小账本 3 项，蹲会儿 1 次，含排便观察标记',
     );
   });
 

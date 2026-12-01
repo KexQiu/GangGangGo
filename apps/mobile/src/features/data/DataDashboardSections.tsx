@@ -207,6 +207,7 @@ export function DataTrendChart({
           <Text style={styles.chartValue}>{formatTrendValue(selectedPoint?.rawValue ?? null, category)}</Text>
           <Text style={styles.chartDate}>
             {selectedSummary ? `${formatFullDate(selectedSummary.date)} · ${trendMetricLabel(category)}` : '暂无记录'}
+            {selectedPoint?.attention ? ' · 有观察标记' : ''}
           </Text>
         </View>
         {selectedSummary ? (
@@ -241,7 +242,7 @@ export function DataTrendChart({
           accessibilityRole="adjustable"
           accessibilityValue={{
             text: selectedSummary
-              ? `${formatFullDate(selectedSummary.date)}，${formatTrendValue(selectedPoint?.rawValue ?? null, category)}`
+              ? `${formatFullDate(selectedSummary.date)}，${formatTrendValue(selectedPoint?.rawValue ?? null, category)}${selectedPoint?.attention ? '，有观察标记' : ''}`
               : '暂无记录',
           }}
           onAccessibilityAction={(event) => {
@@ -303,7 +304,7 @@ export function DataTrendChart({
                     x={trendChartFrame.plotRight}
                     y={toiletReferenceY(model.yMax) - 4}
                   >
-                    10 分钟
+                    10 分钟计时提醒
                   </SvgText>
                 ) : null}
               </>
@@ -372,7 +373,7 @@ export function DataTrendChart({
         <Text style={styles.sectionCaption}>
           日期：{model.days[0]?.date} 至 {model.days.at(-1)?.date}。纵轴刻度：
           {model.yTicks.map((tick) => formatTrendAxisValue(tick.value, category)).join('、')}。
-          {category === 'toilet' ? '参考线：10 分钟。' : ''}
+          {category === 'toilet' ? '虚线标出 10 分钟计时提醒。' : ''}
         </Text>
       ) : null}
     </AppCard>
@@ -688,7 +689,7 @@ function chartPointColor(
   category: TrendCategory,
   attention: boolean,
 ) {
-  return category === 'toilet' && attention ? colors.danger : chartColor(colors, category);
+  return category === 'toilet' && attention ? colors.text : chartColor(colors, category);
 }
 function toiletReferenceY(yMax: number) {
   const ratio = Math.min(1, 10 / Math.max(1, yMax));

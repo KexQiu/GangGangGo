@@ -1,4 +1,4 @@
-import { trainingSafetyGuidance } from '../../src/features/safety/healthGuidance';
+import { trainingDiscomfortGuidance, trainingSafetyGuidance } from '../../src/features/safety/healthGuidance';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -78,6 +78,7 @@ export default function TrainingSessionScreen() {
   );
 
   const phase = clock?.phase;
+  const stoppedForDiscomfort = clock?.draft?.endReason === 'discomfort';
   const completed = clock?.completedRepetitions ?? 0;
   const promptRevision = clock?.promptRevision;
   useLayoutEffect(() => {
@@ -177,19 +178,24 @@ export default function TrainingSessionScreen() {
       </AppCard>
       {clock?.draft ? (
         <AppCard style={styles.tipsCard}>
-          <Text style={styles.tipsTitle}>本次练习有没有不适？</Text>
-          <Text style={styles.tipsText}>怎么选都不会改动这次的次数和用时。也可以跳过，会记为「未反馈」。</Text>
-          {clock.draft.feedback === 'reported' && (
-            <Text style={styles.safetyHint}>已记录因不适停止。请停止练习；疼痛或症状加重时咨询专业人员。</Text>
+          <Text style={styles.tipsTitle}>{stoppedForDiscomfort ? '已因不适停止练习' : '本次练习有没有不适？'}</Text>
+          {stoppedForDiscomfort || clock.draft.feedback === 'reported' ? (
+            <Text style={styles.safetyHint}>{trainingDiscomfortGuidance}</Text>
+          ) : (
+            <Text style={styles.tipsText}>可以跳过反馈。你的选择不会改动计时和次数。</Text>
           )}
           {!attempted && !clock.submissionLocked ? (
             <View style={{ gap: 10 }}>
-              <AppButton onPress={() => void save('none')} variant="secondary">
-                无不适，保存
-              </AppButton>
-              <AppButton onPress={() => void save('reported')} variant="warning">
-                有不适，保存
-              </AppButton>
+              {!stoppedForDiscomfort && (
+                <>
+                  <AppButton onPress={() => void save('none')} variant="secondary">
+                    无不适，保存
+                  </AppButton>
+                  <AppButton onPress={() => void save('reported')} variant="warning">
+                    有不适，保存
+                  </AppButton>
+                </>
+              )}
               <AppButton onPress={() => void save()} variant="secondary">
                 {clock.draft.feedback === 'reported' ? '保留不适反馈并保存' : '跳过并保存'}
               </AppButton>

@@ -94,6 +94,7 @@ export function DailyDataCalendar({
         <Legend color={colors.primary} label="菊花抬" />
         <Legend color={colors.info} label="小账本" />
         <Legend color={colors.warning} label="蹲会儿" />
+        <Legend color={colors.text} label="排便有观察标记" />
       </View>
     </AppCard>
   );
