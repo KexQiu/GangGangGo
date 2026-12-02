@@ -17,7 +17,7 @@ export function startTrainingClockLifecycle(
         pause();
         return;
       }
-      const wasContracting = clock.phase === 'contract' && !clock.paused;
+      const wasContracting = clock.isContractionPromptActive;
       try {
         clock.sample();
         publish(null);
@@ -31,12 +31,14 @@ export function startTrainingClockLifecycle(
   function pause() {
     clearTimeout(tick);
     if (clock.paused) return;
+    const wasContracting = clock.isContractionPromptActive;
     try {
       clock.pause();
       publish(null);
     } catch (error) {
       publish(error);
     }
+    if (wasContracting && clock.paused) onInterruptedContraction?.();
   }
   if (AppState.currentState !== 'active') pause();
   const subscription = AppState.addEventListener('change', (state) => {
@@ -49,6 +51,6 @@ export function startTrainingClockLifecycle(
       subscription.remove();
       pause();
     },
-    { refresh: schedule },
+    { pause, refresh: schedule },
   );
 }

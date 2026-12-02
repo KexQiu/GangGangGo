@@ -109,6 +109,42 @@ final class GangGangGoUITests: XCTestCase {
     XCTAssertTrue(app.buttons["蔬果全谷，未记录"].waitForExistence(timeout: 5))
   }
 
+  func testHistoricalBowelHabitCanBeCorrectedWithoutChangingToday() throws {
+    let app = launchApp()
+    waitForHome(in: app)
+    let current = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "排便，")).firstMatch
+    XCTAssertTrue(current.waitForExistence(timeout: 8))
+    let todayLabel = current.label
+    tapWhenHittable(tabButton("tab-trends", in: app), in: app)
+
+    let calendar = Calendar(identifier: .gregorian)
+    let today = calendar.startOfDay(for: Date())
+    let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+    let formatter = DateFormatter()
+    formatter.calendar = calendar
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    let date = formatter.string(from: yesterday)
+    let month = formatter.string(from: today).prefix(7)
+    if date.prefix(7) != month {
+      let header = app.descendants(matching: .any).matching(identifier: "daily-data-calendar.\(month).header").firstMatch
+      XCTAssertTrue(header.waitForExistence(timeout: 8))
+      if !header.isHittable { app.swipeUp() }
+      header.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.27)).tap()
+    }
+    let day = app.descendants(matching: .any).matching(identifier: "daily-data-calendar.\(date.prefix(7)).day_\(date)").firstMatch
+    tapWhenHittable(day, in: app)
+    tapWhenHittable(app.buttons["编辑这天的小账本"], in: app)
+    XCTAssertTrue(app.staticTexts["\(date) 的小账本"].waitForExistence(timeout: 8))
+    tapWhenHittable(app.buttons["排便情况：一般"], in: app)
+    tapWhenHittable(app.buttons["记录时尚未排便"], in: app)
+    tapBack(in: app)
+    XCTAssertTrue(app.staticTexts["记录时尚未排便"].firstMatch.waitForExistence(timeout: 8))
+    tapWhenHittable(app.buttons["关闭"], in: app)
+    tapWhenHittable(tabButton("tab-home", in: app), in: app)
+    XCTAssertTrue(app.buttons[todayLabel].waitForExistence(timeout: 8))
+  }
+
   func testTimerStartsOnceAndResumesThePausedSession() {
     let app = launchApp()
     waitForHome(in: app)
@@ -122,6 +158,10 @@ final class GangGangGoUITests: XCTestCase {
     tapWhenHittable(reopened.buttons["蹲会儿，查看已暂停的计时"], in: reopened)
     tapWhenHittable(reopened.buttons["继续"], in: reopened)
     tapWhenHittable(reopened.buttons["收工"], in: reopened)
+    tapWhenHittable(reopened.buttons["忘记收工？更正结束时间"], in: reopened)
+    XCTAssertTrue(reopened.textFields["实际结束时间"].waitForExistence(timeout: 5))
+    XCTAssertTrue(reopened.textFields["实际计时秒"].exists, reopened.debugDescription)
+    tapWhenHittable(reopened.buttons["确认结束时间和时长"], in: reopened)
     tapWhenHittable(reopened.buttons["修改时长"], in: reopened)
     XCTAssertTrue(reopened.staticTexts["调整时长"].waitForExistence(timeout: 5))
     let minutes = reopened.descendants(matching: .any).matching(
@@ -157,6 +197,60 @@ final class GangGangGoUITests: XCTestCase {
     XCTAssertTrue(reopened.buttons["蹲会儿，开始计时"].waitForExistence(timeout: 10))
   }
 
+  func testToiletObservationResolvesPainAndRestoresPassageChoices() {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons["补记排便观察"], in: app)
+    tapWhenHittable(app.buttons["这次是否排出（选填）已排出"], in: app)
+    tapWhenHittable(app.buttons["一般"], in: app)
+    tapWhenHittable(app.buttons["疼痛或不适没有"], in: app)
+    tapWhenHittable(app.buttons["补充记录，可选"], in: app)
+    tapWhenHittable(app.buttons["形状成形"], in: app)
+    tapWhenHittable(app.buttons["颜色棕色"], in: app)
+    tapWhenHittable(app.buttons["腹痛"], in: app)
+    tapWhenHittable(app.buttons["完成补充"], in: app)
+    tapWhenHittable(app.buttons["有不适，保留腹痛"], in: app)
+    XCTAssertTrue(app.buttons["疼痛或不适有"].isSelected)
+    tapWhenHittable(app.buttons["疼痛或不适没有"], in: app)
+    tapWhenHittable(app.buttons["没有不适，移除腹痛"], in: app)
+    XCTAssertTrue(app.buttons["疼痛或不适没有"].isSelected)
+    tapWhenHittable(app.buttons["这次是否排出（选填）未排出"], in: app)
+    XCTAssertFalse(app.buttons["一般"].exists)
+    tapWhenHittable(app.buttons["这次是否排出（选填）已排出"], in: app)
+    XCTAssertTrue(app.buttons["一般"].isSelected)
+    tapWhenHittable(app.buttons["补充记录，可选"], in: app)
+    XCTAssertTrue(app.buttons["颜色棕色"].isSelected)
+    XCTAssertTrue(app.buttons["形状成形"].isSelected)
+    XCTAssertFalse(app.buttons["腹痛"].isSelected)
+    tapWhenHittable(app.buttons["完成补充"], in: app)
+    tapBack(in: app)
+    tapWhenHittable(app.alerts.buttons["放弃"], in: app)
+    waitForHome(in: app)
+  }
+
+  func testTimedDraftKeepsBleedingWhileReadingCare() {
+    let app = launchApp()
+    waitForHome(in: app)
+    tapWhenHittable(app.buttons["蹲会儿，开始计时"], in: app)
+    declineNotificationPromptIfShown()
+    tapWhenHittable(app.buttons["收工"], in: app)
+    let bleeding = app.buttons["便血或血迹有"]
+    tapWhenHittable(bleeding, in: app)
+    let retry = app.buttons["重试保存草稿"]
+    let failed = retry.waitForExistence(timeout: 2)
+    tapWhenHittable(app.buttons["安全与就医说明"], in: app)
+    XCTAssertTrue(app.staticTexts["安全与就医说明"].firstMatch.waitForExistence(timeout: 8))
+    tapBack(in: app)
+    XCTAssertTrue(bleeding.waitForExistence(timeout: 8) && bleeding.isSelected, app.debugDescription)
+    if failed {
+      XCTAssertTrue(retry.exists)
+      tapWhenHittable(retry, in: app)
+      XCTAssertTrue(retry.waitForNonExistence(timeout: 5))
+    }
+    tapWhenHittable(app.buttons["记好了"], in: app)
+    waitForHome(in: app)
+  }
+
   func testManualObservationOpensCareBeforeSavingWithoutATimerOrTime() {
     let app = launchApp()
     waitForHome(in: app)
@@ -181,6 +275,25 @@ final class GangGangGoUITests: XCTestCase {
     tapWhenHittable(app.buttons["删除本次记录"], in: app)
     tapWhenHittable(app.alerts.buttons["删除"], in: app)
     XCTAssertTrue(app.staticTexts["蹲会儿明细"].waitForExistence(timeout: 8))
+  }
+
+  func testPassedObservationOffersToUpdateTheSameDaysCheckIn() {
+    let app = launchApp()
+    waitForHome(in: app)
+    let bowel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "排便，")).firstMatch
+    tapWhenHittable(bowel, in: app)
+    tapWhenHittable(app.buttons["截至目前未排便"], in: app)
+    tapBack(in: app)
+    tapWhenHittable(app.buttons["补记排便观察"], in: app)
+    tapWhenHittable(app.buttons["这次是否排出（选填）已排出"], in: app)
+    tapWhenHittable(app.buttons["保存补记"], in: app)
+    tapWhenHittable(app.alerts.buttons["更新当天打卡"], in: app)
+
+    let level = app.buttons["排便情况：一般"]
+    tapWhenHittable(level, in: app)
+    XCTAssertTrue(level.isSelected)
+    tapBack(in: app)
+    XCTAssertTrue(app.buttons["排便，已记录，一般"].waitForExistence(timeout: 8))
   }
 
   func testHistoryKeepsChangesWhileReadingGuidanceAndReturnsToTheUpdatedDay() throws {
@@ -305,6 +418,34 @@ final class GangGangGoUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["3 秒节奏放松秒数，3"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.buttons["2 组"].isSelected)
     tapWhenHittable(app.buttons["不设目标"], in: app)
+  }
+
+  func testTrainingRecoveryStartsTheSelectedPlanAfterSavingTheOldOne() {
+    let app = launchApp()
+    waitForHome(in: app)
+    func openTraining(in app: XCUIApplication) {
+      let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "菊花抬，")).firstMatch
+      tapWhenHittable(card, in: app)
+    }
+    openTraining(in: app)
+    tapWhenHittable(app.buttons["开始 1:00"], in: app)
+    let confirm = app.buttons["已了解，开始准备"]
+    if confirm.waitForExistence(timeout: 2) { confirm.tap() }
+    tapWhenHittable(app.buttons["暂停"], in: app)
+    app.terminate()
+
+    let reopened = launchApp()
+    waitForHome(in: reopened)
+    openTraining(in: reopened)
+    tapWhenHittable(reopened.buttons["开始 2:00"], in: reopened)
+    XCTAssertTrue(reopened.buttons["继续上次练习"].waitForExistence(timeout: 8))
+    XCTAssertTrue(reopened.staticTexts["5 秒节奏 · 收缩 5 秒 · 放松 5 秒 · 12 次"].exists, reopened.debugDescription)
+    tapWhenHittable(reopened.buttons["保存上次进度，按所选节奏新开"], in: reopened)
+    XCTAssertTrue(reopened.staticTexts["收缩 5 秒 · 放松 5 秒"].waitForExistence(timeout: 8), reopened.debugDescription)
+    tapWhenHittable(reopened.buttons["结束并记录"], in: reopened)
+    tapWhenHittable(reopened.buttons["跳过并保存"], in: reopened)
+    XCTAssertTrue(reopened.staticTexts["记录已保存"].waitForExistence(timeout: 8))
+    tapWhenHittable(reopened.buttons["回到首页"], in: reopened)
   }
 
   func testTrainingStopControlsStayVisibleAndSaveTheRecord() {

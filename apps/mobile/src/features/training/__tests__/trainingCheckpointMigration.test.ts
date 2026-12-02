@@ -16,6 +16,7 @@ it('converts old timing into one frozen interrupted record without resuming the 
   expect(clock.draft).toMatchObject({
     id: old.id,
     startedAt: old.startedAt,
+    endedAt: '2026-09-28T00:00:25.000Z',
     isCompleted: false,
     endReason: 'interrupted',
     completedRepetitions: 2,

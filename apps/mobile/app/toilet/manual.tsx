@@ -11,6 +11,7 @@ import { useAuthStore } from '../../src/features/account/authStore';
 import { getObservationMoment, type ManualRecordTime } from '../../src/features/toilet/manualObservationTime';
 import { ToiletRecordForm } from '../../src/features/toilet/ToiletRecordForm';
 import { emptyToiletRecordDraft, sameToiletRecordFields } from '../../src/features/toilet/toiletRecordLogic';
+import { finishToiletRecordNavigation } from '../../src/features/toilet/finishToiletRecordNavigation';
 import { useToiletStore } from '../../src/features/toilet/toiletStore';
 import type { ToiletRecordDraft } from '../../src/features/toilet/toiletTypes';
 import { routes } from '../../src/navigation/routes';
@@ -90,10 +91,15 @@ function ManualEntry({ date, generation }: { date?: string; generation: number }
         .addSession({ ...draft, ...occurrence, id, source: 'manual', startedAt: occurrence.endedAt }, { generation });
       authSessionContext.assertGeneration(generation);
       saved.current = true;
-      if (navigation.isFocused()) {
-        if (router.canGoBack()) router.back();
-        else router.replace(routes.trends);
-      }
+      await finishToiletRecordNavigation(
+        { ...occurrence, outcome: draft.outcome },
+        generation,
+        () => navigation.isFocused(),
+        () => {
+          if (router.canGoBack()) router.back();
+          else router.replace(routes.trends);
+        },
+      );
     } finally {
       if (authSessionContext.isGenerationCurrent(generation)) setBusy(false);
     }

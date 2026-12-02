@@ -9,6 +9,7 @@ export type HabitCheckIn = {
   movement: HabitLevel | null;
   bowel: BowelStatus | null;
   updatedAt: string;
+  watchVersions?: Partial<Record<HabitKey, string | null>>;
 };
 
 export type HabitKey = 'water' | 'fiber' | 'movement' | 'bowel';

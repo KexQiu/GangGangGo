@@ -76,6 +76,8 @@ struct WatchTrainingSession: Codable {
   var submissionLocked = false
   var runningSince: TimeInterval?
   var record: WatchTrainingRecord?
+  // Older finished drafts used record.endedAt for their event lifetime.
+  var finalizedAt: String?
 
   init(
     owner: WatchEventOwner, mode: WatchTrainingMode, startedAt: Date = Date(),
@@ -117,7 +119,7 @@ struct WatchTrainingSession: Codable {
     let remaining = phaseDuration - phaseElapsed
     accumulate(min(delay, remaining))
     runningSince = uptime
-    updatedAt = date
+    updatedAt = max(startedAt, date.addingTimeInterval(-max(0, delay - remaining)))
     if delay > remaining + 0.25 {
       runningSince = nil
       interrupted = true
@@ -154,13 +156,17 @@ struct WatchTrainingSession: Codable {
     updatedAt = date
   }
   mutating func pause(
-    at date: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    at date: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+    onInterruptedContraction: () -> Void = {}
   ) {
+    let wasContracting = !isPaused && phase == .hold
     if !isPaused && !isFinished {
-      accumulate(observed(uptime))
-      updatedAt = date
+      let active = observed(uptime)
+      updatedAt = max(startedAt, date.addingTimeInterval(-(delta(uptime) - active)))
+      accumulate(active)
     }
     runningSince = nil
+    if wasContracting { onInterruptedContraction() }
   }
   mutating func resume(
     at date: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
@@ -180,14 +186,16 @@ struct WatchTrainingSession: Codable {
   ) {
     guard record == nil else { return }
     pause(at: date, uptime: uptime)
+    let endedAt = Calendar.current.isDate(updatedAt, inSameDayAs: date) ? date : updatedAt
     phase = .ended
     let completed = completedRepetitions == mode.rounds
     let formatter = ISO8601DateFormatter()
+    finalizedAt = formatter.string(from: date)
     record = WatchTrainingRecord(
       id: id, presetId: mode.id,
       plan: .init(
         contractSeconds: mode.holdSeconds, relaxSeconds: mode.restSeconds, repetitions: mode.rounds),
-      startedAt: formatter.string(from: startedAt), endedAt: formatter.string(from: date),
+      startedAt: formatter.string(from: startedAt), endedAt: formatter.string(from: endedAt),
       durationSeconds: Int(elapsedDuration.rounded(.down)),
       completedRepetitions: completedRepetitions,
       isCompleted: completed, feedback: reason == "discomfort" ? "reported" : "unanswered",

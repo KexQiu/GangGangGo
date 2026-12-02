@@ -13,8 +13,7 @@ export type HabitStandard = {
 
 export const habitStandards: Record<HabitKey, HabitStandard> = {
   bowel: {
-    goodReference:
-      '按排便时的感受选择。排便频率因人而异，今天没有排便也可以记录。发现便血时，即使排便顺畅，也应联系医生。',
+    goodReference: '按排便时的感受选择。排便频率因人而异，尚未排便也可以记录。发现便血时，即使排便顺畅，也应联系医生。',
     levels: {
       good: {
         description: '排便轻松，没有明显用力或疼痛。',
@@ -40,7 +39,7 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
         label: '较丰富',
       },
       low: {
-        description: '今天几乎没吃蔬果、全谷或豆类。',
+        description: '这一天几乎没吃蔬果、全谷或豆类。',
         label: '较少',
       },
       medium: {
@@ -51,18 +50,18 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
     title: '蔬果与全谷',
   },
   movement: {
-    goodReference: '把今天实际活动的时间加起来，几分钟也算。步行、骑车、自己推轮椅或做家务都可计入。',
+    goodReference: '把这一天实际活动的时间加起来，几分钟也算。步行、骑车、自己推轮椅或做家务都可计入。',
     levels: {
       good: {
-        description: '今天累计活动了 30 分钟或更久。分段活动可以相加。',
+        description: '累计活动了 30 分钟或更久。分段活动可以相加。',
         label: '30分钟及以上',
       },
       low: {
-        description: '今天累计活动少于 10 分钟。',
+        description: '累计活动少于 10 分钟。',
         label: '少于10分钟',
       },
       medium: {
-        description: '今天累计活动至少 10 分钟，还没到 30 分钟。',
+        description: '累计活动至少 10 分钟，还没到 30 分钟。',
         label: '10–29分钟',
       },
     },
@@ -73,15 +72,15 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
       '每杯按约 200 mL 折算。气候温和、活动量较低时，成年女性每日饮水参考量约 1500 mL，成年男性约 1700 mL。天热或出汗多时可能需要更多水。有饮水量限制时请遵循医嘱。',
     levels: {
       good: {
-        description: '今天喝了约 8 杯或更多。按实际饮水量填写，无需为凑杯数额外喝水。',
+        description: '累计喝了约 8 杯或更多。按实际饮水量填写，无需为凑杯数额外喝水。',
         label: '8杯及以上',
       },
       low: {
-        description: '今天约 0–3 杯。可按自己的杯子折算，例如一瓶 600 mL 的水约为 3 杯。',
+        description: '累计约 0–3 杯。可按自己的杯子折算，例如一瓶 600 mL 的水约为 3 杯。',
         label: '0–3杯',
       },
       medium: {
-        description: '今天约 4–7 杯。例如，两瓶各 500 mL 的水合计约为 5 杯。',
+        description: '累计约 4–7 杯。例如，两瓶各 500 mL 的水合计约为 5 杯。',
         label: '4–7杯',
       },
     },
@@ -90,11 +89,13 @@ export const habitStandards: Record<HabitKey, HabitStandard> = {
 };
 
 export const noBowelMovementStandard: HabitLevelStandard = {
-  label: '今日未排便',
+  label: '记录时尚未排便',
   description: '偶尔一天没有排便很常见。如果排便习惯持续改变，或经常排得费力、有排不尽的感觉，请咨询医生。',
 };
 
-export function getHabitLevelStandard(key: HabitKey, level: HabitRecordLevel): HabitLevelStandard {
-  if (level === 'not_today') return noBowelMovementStandard;
+export function getHabitLevelStandard(key: HabitKey, level: HabitRecordLevel, isToday = false): HabitLevelStandard {
+  if (level === 'not_today') {
+    return isToday ? { ...noBowelMovementStandard, label: '截至目前未排便' } : noBowelMovementStandard;
+  }
   return habitStandards[key].levels[level];
 }

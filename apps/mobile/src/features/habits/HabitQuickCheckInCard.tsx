@@ -15,7 +15,7 @@ import { useAuthStore } from '../account/authStore';
 import { HabitLoadingCard } from './HabitLoadingCard';
 import {
   calculateHabitCompletion,
-  calculateHabitStreak,
+  getHabitStreakSummary,
   calculateRecentHabitStats,
   createEmptyHabitCheckIn,
   getHabitPositiveFeedback,
@@ -68,7 +68,7 @@ export function HabitQuickCheckInCard({
   const authReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
   const todayCheckIn = getHabitCheckInForDate(checkIns, today) ?? createEmptyHabitCheckIn(today);
   const completion = calculateHabitCompletion(todayCheckIn);
-  const streak = calculateHabitStreak(checkIns);
+  const streak = getHabitStreakSummary(checkIns);
   const recentStats = calculateRecentHabitStats(checkIns);
   const { colors } = useAppTheme();
   const { width, fontScale } = useWindowDimensions();
@@ -83,7 +83,7 @@ export function HabitQuickCheckInCard({
         </View>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>今日小账本</Text>
-          <Text style={styles.subtitle}>{getHabitPositiveFeedback(todayCheckIn, streak)}</Text>
+          <Text style={styles.subtitle}>{getHabitPositiveFeedback(todayCheckIn, streak.days)}</Text>
         </View>
         <View style={styles.headerSide}>
           <View style={styles.scorePill}>
@@ -108,7 +108,7 @@ export function HabitQuickCheckInCard({
           const activeLevel = todayCheckIn[item.key];
           const recorded = Boolean(activeLevel);
           const stateTone = getHabitLevelTone(colors, activeLevel);
-          const stateLabel = activeLevel ? getHabitLevelStandard(item.key, activeLevel).label : '未记录';
+          const stateLabel = activeLevel ? getHabitLevelStandard(item.key, activeLevel, true).label : '未记录';
 
           return (
             <PressableScale
@@ -143,8 +143,9 @@ export function HabitQuickCheckInCard({
       {!compact ? (
         <View style={styles.statsRow}>
           <View style={styles.statItem}>
-            <Text style={styles.statValue}>{streak}</Text>
+            <Text style={styles.statValue}>{streak.days}</Text>
             <Text style={styles.statLabel}>连续记满（天）</Text>
+            <Text style={styles.statLabel}>截至 {streak.throughDate}</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>

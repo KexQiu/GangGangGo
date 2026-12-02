@@ -149,15 +149,16 @@ export function HabitLevelSlider({ habitKey, level, onChange, options, title }: 
 }
 
 type SelectedStandardNoteProps = {
+  isToday: boolean;
   habitKey: HabitKey;
   level: HabitRecordLevel;
 };
 
-export function SelectedStandardNote({ habitKey, level }: SelectedStandardNoteProps) {
+export function SelectedStandardNote({ habitKey, level, isToday }: SelectedStandardNoteProps) {
   const { colors } = useAppTheme();
   const styles = createStyles(colors);
   const tone = getLevelTone(colors, level, habitKey);
-  const standard = getHabitLevelStandard(habitKey, level);
+  const standard = getHabitLevelStandard(habitKey, level, isToday);
 
   return (
     <View style={[styles.selectedStandardNote, { backgroundColor: tone.softColor }]}>

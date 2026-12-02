@@ -19,7 +19,7 @@ describe('SQLite migrations', () => {
 
     await runMigrations(harness.db);
 
-    expect(getUserVersion(harness.database)).toBe(6);
+    expect(getUserVersion(harness.database)).toBe(7);
     expect(getTableNames(harness.database)).toEqual([
       'app_metadata',
       'daily_activity_summaries',
@@ -63,7 +63,7 @@ describe('SQLite migrations', () => {
 
     await runMigrations(harness.db);
 
-    expect(getUserVersion(harness.database)).toBe(6);
+    expect(getUserVersion(harness.database)).toBe(7);
     expect(getIds(harness.database, 'reminder_settings')).toEqual(['default']);
     expect(harness.database.prepare('SELECT sql FROM sqlite_master ORDER BY name').all()).toEqual(schema);
     expect(getColumnNames(harness.database, 'reminder_settings')).not.toContain('quiet_hours_start');
@@ -74,7 +74,7 @@ describe('SQLite migrations', () => {
     const { db, database } = createDatabaseHarness();
     await runMigrations(db);
     // Recreate the v5 toilet rows as they were stored before optional observations.
-    database.exec(`ALTER TABLE toilet_sessions DROP COLUMN outcome;
+    database.exec(`DROP TRIGGER watch_habit_field_changes; ALTER TABLE habit_checkins DROP COLUMN watch_versions; ALTER TABLE toilet_sessions DROP COLUMN outcome;
       ALTER TABLE toilet_sessions DROP COLUMN source;
       PRAGMA user_version = 5;
       INSERT INTO toilet_sessions (id, started_at, ended_at, local_date, duration_seconds, feeling, discomfort, bleeding, deleted_at, sync_version)
@@ -104,8 +104,27 @@ describe('SQLite migrations', () => {
     expect(getTableNames(harness.database)).toEqual([]);
 
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(6);
+    expect(getUserVersion(harness.database)).toBe(7);
     expect(getTableNames(harness.database)).toContain('reminder_settings');
+  });
+
+  it('keeps v6 observations and protects their empty fields against pre-upgrade offline selections', async () => {
+    const { database, db } = createDatabaseHarness();
+    await runMigrations(db);
+    database.exec(`DROP TRIGGER watch_habit_field_changes;
+      ALTER TABLE habit_checkins DROP COLUMN watch_versions;
+      INSERT INTO habit_checkins(date, bowel, updated_at) VALUES ('2026-12-01', NULL, '2026-12-01T12:00:00Z');
+      PRAGMA user_version = 6;`);
+    await runMigrations(db);
+    const row = database
+      .prepare("SELECT bowel, updated_at, json_extract(watch_versions, '$.bowel') AS token FROM habit_checkins")
+      .get();
+    expect(row).toMatchObject({
+      bowel: null,
+      updated_at: '2026-12-01T12:00:00Z',
+      token: expect.stringMatching(/^[a-f0-9]{32}$/),
+    });
+    expect(database.prepare('SELECT COUNT(*) AS total FROM data_sync_outbox').get()?.total).toBe(0);
   });
 
   it('rejects unsupported versions without changing existing data', async () => {
@@ -124,7 +143,7 @@ describe('SQLite migrations', () => {
       .exec(`ALTER TABLE data_sync_state DROP COLUMN last_completed_at; DROP TABLE toilet_record_drafts; DROP TABLE watch_event_receipts; PRAGMA user_version = 1;
       INSERT INTO habit_checkins (date, water, updated_at) VALUES ('2026-09-28', 'good', '2026-09-28T00:00:00Z');`);
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(6);
+    expect(getUserVersion(harness.database)).toBe(7);
     expect(harness.database.prepare('SELECT water FROM habit_checkins').get()?.water).toBe('good');
     expect(getTableNames(harness.database)).toContain('watch_event_receipts');
   });
@@ -137,7 +156,7 @@ describe('SQLite migrations', () => {
       .exec(`ALTER TABLE data_sync_state DROP COLUMN last_completed_at; DROP TABLE toilet_record_drafts; PRAGMA user_version = 2;
       INSERT INTO habit_checkins (date, water, updated_at) VALUES ('2026-09-28', 'good', '2026-09-28T00:00:00Z');`);
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(6);
+    expect(getUserVersion(harness.database)).toBe(7);
     expect(harness.database.prepare('SELECT water FROM habit_checkins').get()?.water).toBe('good');
     expect(getTableNames(harness.database)).toContain('toilet_record_drafts');
   });
@@ -214,7 +233,7 @@ describe('SQLite migrations', () => {
     harness.database.exec(`ALTER TABLE data_sync_state DROP COLUMN last_completed_at; PRAGMA user_version = 3;
       INSERT INTO data_sync_state (profile_id, cursor, last_synced_at) VALUES ('local-default', '9', '2026-09-28T00:00:00Z');`);
     await runMigrations(harness.db);
-    expect(getUserVersion(harness.database)).toBe(6);
+    expect(getUserVersion(harness.database)).toBe(7);
     expect(harness.database.prepare('SELECT * FROM data_sync_state').get()).toMatchObject({
       cursor: '9',
       last_synced_at: '2026-09-28T00:00:00Z',
@@ -322,7 +341,7 @@ function getIds(database: DatabaseSync, tableName: string): string[] {
 }
 
 function downgradeTrainingSchema(database: DatabaseSync) {
-  database.exec(`ALTER TABLE training_sessions DROP COLUMN feedback;
+  database.exec(`DROP TRIGGER watch_habit_field_changes; ALTER TABLE habit_checkins DROP COLUMN watch_versions; ALTER TABLE training_sessions DROP COLUMN feedback;
     ALTER TABLE training_sessions DROP COLUMN end_reason;
     ALTER TABLE training_sessions DROP COLUMN plan_json;
     ALTER TABLE training_sessions ADD COLUMN discomfort_reported INTEGER NOT NULL DEFAULT 0;

@@ -1,12 +1,17 @@
 import { trainingDiscomfortGuidance, trainingSafetyGuidance } from '../../src/features/safety/healthGuidance';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
-import * as Haptics from 'expo-haptics';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { authSessionContext } from '../../src/api/sessionContext';
 import { useTrainingClock } from '../../src/features/training/useTrainingClock';
+import { snapshotTrainingSelection } from '../../src/features/training/trainingClock';
 import { createTrainingCompletion } from '../../src/features/training/trainingCompletion';
-import type { TrainingEndReason, TrainingFeedback } from '../../src/features/training/trainingTypes';
+import type {
+  TrainingEndReason,
+  TrainingFeedback,
+  TrainingPreset,
+  TrainingSelection,
+} from '../../src/features/training/trainingTypes';
 import { AppButton } from '../../src/components/AppButton';
 import { AppCard } from '../../src/components/AppCard';
 import { AppTopBar } from '../../src/components/AppTopBar';
@@ -17,11 +22,36 @@ import { routes } from '../../src/navigation/routes';
 import { useLocalDay } from '../../src/navigation/useLocalDay';
 import { useAppTheme } from '../../src/theme/themeProvider';
 
+type NextTraining = { previousId: string; selection: TrainingSelection; generation: number };
+
 export default function TrainingSessionScreen() {
+  const { presetId } = useLocalSearchParams<{ presetId?: string }>();
+  const [next, setNext] = useState<NextTraining>();
+  return (
+    <TrainingSessionContent
+      key={next?.previousId ?? 'entry'}
+      requestedId={next?.selection?.presetId ?? presetId}
+      requestedPlan={next?.selection?.plan}
+      selectedGeneration={next?.generation}
+      onStartNext={setNext}
+    />
+  );
+}
+
+function TrainingSessionContent({
+  requestedId,
+  requestedPlan,
+  selectedGeneration,
+  onStartNext,
+}: {
+  requestedId: string | undefined;
+  requestedPlan?: TrainingSelection['plan'];
+  selectedGeneration?: number;
+  onStartNext: (next: NextTraining) => void;
+}) {
   const router = useRouter();
   const navigation = useNavigation();
-  const params = useLocalSearchParams<{ presetId?: string }>();
-  const training = useTrainingClock(params.presetId);
+  const training = useTrainingClock(requestedId, requestedPlan, selectedGeneration);
   useLocalDay();
   const { isPaused, confirmPrompt } = training;
   const clock = training.clock;
@@ -30,6 +60,7 @@ export default function TrainingSessionScreen() {
   const [saving, setSaving] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [reviewedRecovery, setReviewedRecovery] = useState(false);
   const navigating = useRef(false);
   const pendingNavigation = useRef<(() => void) | null>(null);
   const completion = useRef<ReturnType<typeof createTrainingCompletion> | null>(null);
@@ -39,24 +70,29 @@ export default function TrainingSessionScreen() {
       authSessionContext.assertGeneration(generation);
       training.clear();
     },
-    (session) => {
+    ({ session, generation, next }) => {
       navigating.current = true;
       if (pendingNavigation.current) pendingNavigation.current();
-      else router.replace({ pathname: routes.trainingComplete, params: { id: session.id } });
+      else if (next) {
+        // The next clock is created by its focus effect, so a covered screen stays idle until return.
+        if (authSessionContext.isGenerationCurrent(generation))
+          onStartNext({ previousId: session.id, selection: next, generation });
+      } else router.replace({ pathname: routes.trainingComplete, params: { id: session.id } });
     },
     (error) => setSaveError(error instanceof Error ? error.message : '保存失败，请重试。'),
   );
 
-  async function save(feedback?: TrainingFeedback) {
-    if (!clock?.draft || saving) return;
+  async function save(feedback?: TrainingFeedback, next?: TrainingSelection) {
+    if (!clock || (!clock.draft && !next) || saving) return;
     setSaving(true);
     setSaveError(null);
     setAttempted(true);
     await completion.current!.finish(() => {
       if (training.generation === undefined) throw new Error('账号资料未就绪。');
-      const session = feedback === undefined ? clock.draft! : clock.setFeedback(feedback);
+      const ended = clock.draft ?? clock.finish(clock.stale ? 'interrupted' : 'user_stopped');
+      const session = feedback === undefined ? ended : clock.setFeedback(feedback);
       clock.lockSubmission();
-      return { session, generation: training.generation };
+      return { session, generation: training.generation, next };
     });
     setSaving(false);
   }
@@ -85,20 +121,19 @@ export default function TrainingSessionScreen() {
   const promptRevision = clock?.promptRevision;
   useLayoutEffect(() => {
     if (isPaused || phase === 'ended' || phase === undefined) return;
-    if (phase !== 'prepare')
-      void (
-        phase === 'contract' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync()
-      ).catch(() => undefined);
     confirmPrompt();
   }, [phase, promptRevision, isPaused, confirmPrompt]);
 
   function finish(reason: TrainingEndReason) {
     try {
-      clock?.finish(reason);
+      if (!clock) return false;
+      clock.finish(reason);
       training.setPaused(true);
       training.publish();
+      return true;
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : '结束失败，请重试。');
+      return false;
     }
   }
   function close() {
@@ -147,6 +182,63 @@ export default function TrainingSessionScreen() {
         : phase === 'contract'
           ? '轻轻向上收缩'
           : '充分放松';
+  if (clock?.recovered && !clock.draft && !reviewedRecovery && training.selectedPreset) {
+    const selected = training.selectedPreset;
+    const describe = (preset: TrainingPreset) =>
+      `${preset.name} · 收缩 ${preset.contractSeconds} 秒 · 放松 ${preset.relaxSeconds} 秒 · ${preset.repetitions} 次`;
+    return (
+      <Screen bottomSafeArea>
+        <AppTopBar fallbackHref={routes.training} onBackPress={close} title="上次练习尚未结束" />
+        <AppCard style={styles.recoveryCard}>
+          <Text style={styles.tipsTitle}>上次练习已暂停</Text>
+          <Text style={styles.tipsText}>{describe(clock.preset)}</Text>
+          <Text style={styles.tipsText}>
+            上次已完成 {completed} 次。{clock.stale ? '这是之前日期的练习，只能结束归档。' : '继续时会先充分放松。'}
+          </Text>
+          {!clock.stale && (
+            <AppButton
+              disabled={!training.ready}
+              onPress={() => {
+                setReviewedRecovery(true);
+                training.setPaused(false);
+              }}
+            >
+              继续上次练习
+            </AppButton>
+          )}
+          <AppButton
+            disabled={!training.ready}
+            variant="secondary"
+            onPress={() => finish(clock.stale ? 'interrupted' : 'user_stopped')}
+          >
+            只结束上次，填写反馈
+          </AppButton>
+        </AppCard>
+        <AppCard style={styles.recoveryCard}>
+          <Text style={styles.tipsTitle}>这次选择的节奏</Text>
+          <Text style={styles.tipsText}>{describe(selected)}</Text>
+          <AppButton
+            disabled={!training.ready || saving}
+            onPress={() => {
+              try {
+                const selection = snapshotTrainingSelection(selected);
+                void save(undefined, selection);
+              } catch (error) {
+                setSaveError(error instanceof Error ? error.message : '无法读取所选节奏。');
+              }
+            }}
+          >
+            保存上次进度，按所选节奏新开
+          </AppButton>
+        </AppCard>
+        {(saveError || training.error) && (
+          <Text accessibilityRole="alert" style={styles.safetyHint}>
+            {saveError ?? training.error}
+          </Text>
+        )}
+      </Screen>
+    );
+  }
   return (
     <Screen
       bottomSafeArea
@@ -206,7 +298,9 @@ export default function TrainingSessionScreen() {
         {clock?.stale && !clock.draft && (
           <Text style={styles.safetyHint}>这是之前日期的进度，请保存为未完成记录或放弃，不能继续训练。</Text>
         )}
-        {!clock?.draft && <Text style={styles.tipsText}>暂停、锁屏或离开后不会自动继续。继续时先完整放松。</Text>}
+        {!clock?.draft && (
+          <Text style={styles.tipsText}>来电、锁屏或提示中断时先放松。练习会暂停，继续时先完整放松。</Text>
+        )}
       </AppCard>
       {clock?.draft ? (
         <AppCard style={styles.tipsCard}>
@@ -301,6 +395,7 @@ function createStyles(colors: ThemeColors) {
     tipsCard: {
       padding: 18,
     },
+    recoveryCard: { gap: 12, marginBottom: 16 },
     tipsTitle: {
       color: colors.text,
       fontSize: 15,

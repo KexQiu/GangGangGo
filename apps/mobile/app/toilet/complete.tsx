@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 import { Alert, Text, View } from 'react-native';
 
@@ -10,6 +10,7 @@ import { PageHeader } from '../../src/components/PageHeader';
 import { Screen } from '../../src/components/Screen';
 import { useAuthStore } from '../../src/features/account/authStore';
 import { ToiletRecordForm } from '../../src/features/toilet/ToiletRecordForm';
+import { finishToiletRecordNavigation } from '../../src/features/toilet/finishToiletRecordNavigation';
 import {
   getEditableToiletRecordDraft,
   getToiletRecordGuidance,
@@ -23,17 +24,28 @@ import {
   type PendingToiletRecord,
 } from '../../src/features/toilet/toiletDraftService';
 import type { ToiletRecordDraft } from '../../src/features/toilet/toiletTypes';
+import type { ManualRecordTime } from '../../src/features/toilet/manualObservationTime';
 import { useToiletStore } from '../../src/features/toilet/toiletStore';
 import { routes } from '../../src/navigation/routes';
 import { useAppTheme } from '../../src/theme/themeProvider';
 
 export default function ToiletCompleteScreen() {
-  const router = useRouter();
-  const { colors } = useAppTheme();
   const params = useLocalSearchParams<{ draftId?: string }>();
   const draftId = typeof params.draftId === 'string' ? params.draftId : '';
-  const accessToken = useAuthStore((state) => state.accessToken);
+  const generation = useAuthStore(() => authSessionContext.getGeneration());
   const authLoading = useAuthStore((state) => state.isLoading || !state.hasHydrated);
+  if (authLoading)
+    return (
+      <Screen>
+        <Text>正在读取草稿…</Text>
+      </Screen>
+    );
+  return <PendingRecordEditor key={`${generation}:${draftId}`} draftId={draftId} />;
+}
+
+function PendingRecordEditor({ draftId }: { draftId: string }) {
+  const router = useRouter();
+  const { colors } = useAppTheme();
   const [entry, setEntry] = useState<PendingToiletRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,72 +57,80 @@ export default function ToiletCompleteScreen() {
   const operation = useRef(false);
   const changeVersion = useRef(0);
   const latestValues = useRef<ToiletRecordDraft | null>(null);
+  const latestEnd = useRef<ManualRecordTime | undefined>(undefined);
 
   useFocusEffect(
     useCallback(() => {
       active.current = true;
-      let current = true;
-      latestValues.current = null;
-      setEntry(null);
-      setLoading(true);
-      setLoadError(null);
-      setDraftError(null);
-      setDraftSaving(false);
-      if (!authLoading)
-        void getPendingToiletRecord(draftId)
-          .then((next) => {
-            if (current) setEntry(next);
-          })
-          .catch((error) => {
-            if (current) setLoadError(error instanceof Error ? error.message : '草稿读取失败');
-          })
-          .finally(() => {
-            if (current) setLoading(false);
-          });
       return () => {
-        current = false;
         active.current = false;
-        changeVersion.current += 1;
       };
-      // 凭证变化与手动重试必须重新读取当前资料，即使查询不直接使用 token。
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [draftId, accessToken, authLoading, retry]),
+    }, []),
   );
 
+  // Reading guidance covers this route. Keep the editor and any unsaved symptoms mounted.
+  useEffect(() => {
+    let current = true;
+    latestValues.current = null;
+    latestEnd.current = undefined;
+    setEntry(null);
+    setLoading(true);
+    setLoadError(null);
+    setDraftError(null);
+    setDraftSaving(false);
+    void getPendingToiletRecord(draftId)
+      .then((next) => {
+        if (current) setEntry(next);
+      })
+      .catch((error) => {
+        if (current) setLoadError(error instanceof Error ? error.message : '草稿读取失败');
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+      changeVersion.current += 1;
+    };
+  }, [draftId, retry]);
+
   const persistDraft = useCallback(
-    (values: ToiletRecordDraft) => {
+    (values: ToiletRecordDraft, occurrence?: ManualRecordTime) => {
       if (!entry || operation.current) return;
       const version = ++changeVersion.current;
       setDraftSaving(true);
       setDraftError(null);
-      void updatePendingToiletRecord(entry, values)
+      void updatePendingToiletRecord(entry, values, occurrence)
         .catch((error) => {
-          if (active.current && version === changeVersion.current)
+          if (version === changeVersion.current)
             setDraftError(error instanceof Error ? error.message : '草稿保存失败，请重试。');
         })
         .finally(() => {
-          if (active.current && version === changeVersion.current) setDraftSaving(false);
+          if (version === changeVersion.current) setDraftSaving(false);
         });
     },
     [entry],
   );
 
   const updateDraft = useCallback(
-    (values: ToiletRecordDraft) => {
+    (values: ToiletRecordDraft, _timeChanged: boolean, occurrence?: ManualRecordTime) => {
       if (!entry) return;
       const previous = latestValues.current ?? getEditableToiletRecordDraft(entry.record);
+      const previousEnd = latestEnd.current?.endedAt;
       latestValues.current = values;
-      if (!sameToiletRecordFields(previous, values)) persistDraft(values);
+      latestEnd.current = occurrence;
+      if (!sameToiletRecordFields(previous, values) || previousEnd !== occurrence?.endedAt)
+        persistDraft(values, occurrence);
     },
     [entry, persistDraft],
   );
 
-  async function saveSession(values: ToiletRecordDraft) {
+  async function saveSession(values: ToiletRecordDraft, occurrence?: ManualRecordTime) {
     if (!entry || operation.current) return;
     operation.current = true;
     setBusy(true);
     try {
-      await savePendingToiletRecord(entry, values);
+      const record = await savePendingToiletRecord(entry, values, occurrence);
       authSessionContext.assertGeneration(entry.generation);
       useToiletStore.getState().reset();
       await useToiletStore.getState().hydrate();
@@ -119,7 +139,12 @@ export default function ToiletCompleteScreen() {
         if (!getToiletRecordGuidance(values)) {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         }
-        router.dismissTo(routes.home);
+        await finishToiletRecordNavigation(
+          record,
+          entry.generation,
+          () => active.current,
+          () => router.dismissTo(routes.home),
+        );
       }
     } finally {
       operation.current = false;
@@ -175,16 +200,20 @@ export default function ToiletCompleteScreen() {
       {!loading && !loadError && !entry ? (
         <Text style={{ color: colors.textMuted }}>当前账号没有这份草稿，可能已保存、放弃或过期。</Text>
       ) : null}
-      {entry && !loading && !authLoading ? (
+      {entry && !loading ? (
         <>
           <Text accessibilityLiveRegion="polite" style={{ color: draftError ? colors.danger : colors.textMuted }}>
-            {draftError ?? (draftSaving ? '正在保存草稿…' : '草稿已保留，可稍后继续填写。')}
+            {draftError
+              ? `草稿尚未保存。${draftError}`
+              : draftSaving
+                ? '正在保存草稿…'
+                : '草稿已保留，可稍后继续填写。'}
           </Text>
           {draftError ? (
             <AppButton
               disabled={busy}
               onPress={() => {
-                if (latestValues.current) persistDraft(latestValues.current);
+                if (latestValues.current) persistDraft(latestValues.current, latestEnd.current);
               }}
               variant="secondary"
             >
@@ -194,6 +223,7 @@ export default function ToiletCompleteScreen() {
           <ToiletRecordForm
             key={`${entry.generation}:${entry.record.id}`}
             initialValue={getEditableToiletRecordDraft(entry.record)}
+            timerRecord={entry.record}
             legacyRecord={entry.record.source ? undefined : entry.record}
             disabled={busy}
             onDraftChange={updateDraft}

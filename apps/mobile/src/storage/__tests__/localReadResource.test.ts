@@ -5,6 +5,13 @@ import { LocalReadResource } from '../localReadResource';
 beforeEach(() => authSessionContext.completeAnonymousTransition(authSessionContext.beginTransition()));
 
 describe('local read recovery and request ownership', () => {
+  it('can present a daily query that already shares the write queue', async () => {
+    const reader = new LocalReadResource<string>();
+    const generation = authSessionContext.captureLocalGeneration();
+    await reader.load('day', () => authSessionContext.runExclusive(generation, async () => 'saved observation'));
+    expect(reader.getSnapshot()).toMatchObject({ phase: 'ready', data: 'saved observation' });
+  });
+
   it('shows an actionable error rather than endless loading if account restoration is incomplete', async () => {
     const reader = new LocalReadResource<string>();
     const generation = authSessionContext.beginTransition();

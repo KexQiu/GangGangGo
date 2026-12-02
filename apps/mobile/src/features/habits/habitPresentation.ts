@@ -1,3 +1,4 @@
+import { getHabitLevelStandard } from './habitStandards';
 import type { useAppTheme } from '../../theme/themeProvider';
 import type { HabitKey, HabitLevel, HabitRecordLevel } from './habitTypes';
 
@@ -8,8 +9,8 @@ export type HabitLevelOption = {
   level: HabitLevel;
 };
 
-export function getHabitStateLabel(options: HabitLevelOption[], level: HabitRecordLevel): string {
-  if (level === 'not_today') return '当前：今日未排便';
+export function getHabitStateLabel(options: HabitLevelOption[], level: HabitRecordLevel, isToday: boolean): string {
+  if (level === 'not_today') return `当前：${getHabitLevelStandard('bowel', level, isToday).label}`;
   return `当前：${options.find((option) => option.level === level)?.label ?? '已记录'}`;
 }
 

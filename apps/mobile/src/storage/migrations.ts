@@ -1,13 +1,13 @@
 import { type SQLiteDatabase } from 'expo-sqlite';
 
-const latestVersion = 6;
+const latestVersion = 7;
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
   const version = row?.user_version ?? 0;
   if (version === latestVersion) return;
-  if (![0, 1, 2, 3, 4, 5].includes(version)) throw new Error(`Unsupported database version: ${version}`);
+  if (![0, 1, 2, 3, 4, 5, 6].includes(version)) throw new Error(`Unsupported database version: ${version}`);
 
   await db.withTransactionAsync(async () => {
     if (version === 0)
@@ -217,7 +217,8 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     if (version < 4)
       await db.execAsync('ALTER TABLE data_sync_state ADD COLUMN last_completed_at TEXT; PRAGMA user_version = 4;');
     if (version < 5) await db.execAsync(trainingV5Migration);
-    await db.execAsync(toiletV6Migration);
+    if (version < 6) await db.execAsync(toiletV6Migration);
+    await db.execAsync(habitWatchVersionsMigration);
   });
 }
 
@@ -315,4 +316,28 @@ ALTER TABLE daily_activity_summaries DROP COLUMN previous_max;
 ALTER TABLE daily_activity_summaries DROP COLUMN previous_median;
 ALTER TABLE daily_activity_summaries DROP COLUMN previous_total;
 PRAGMA user_version = 6;
+`;
+
+// Local tokens let an offline Watch distinguish untouched empty fields from a newer clear.
+// Database triggers also cover sync downloads, profile merges and soft deletions.
+const habitFields = ['water', 'fiber', 'movement', 'bowel'];
+const habitWatchVersionsMigration = `
+ALTER TABLE habit_checkins ADD COLUMN watch_versions TEXT NOT NULL DEFAULT '{}';
+-- A versionless old event cannot prove that a pre-migration empty field was never cleared.
+UPDATE habit_checkins SET watch_versions = json_object(
+  ${habitFields.map((key) => `'${key}', lower(hex(randomblob(16)))`).join(', ')}
+);
+CREATE TRIGGER watch_habit_field_changes AFTER UPDATE OF water, fiber, movement, bowel, deleted_at ON habit_checkins
+WHEN ${habitFields.map((key) => `OLD.${key} IS NOT NEW.${key}`).join(' OR ')} OR OLD.deleted_at IS NOT NEW.deleted_at
+BEGIN
+  UPDATE habit_checkins SET watch_versions = json_object(
+    ${habitFields
+      .map(
+        (key) => `'${key}', CASE WHEN OLD.${key} IS NOT NEW.${key} OR OLD.deleted_at IS NOT NEW.deleted_at
+      THEN lower(hex(randomblob(16))) ELSE json_extract(OLD.watch_versions, '$.${key}') END`,
+      )
+      .join(', ')}
+  ) WHERE profile_id = NEW.profile_id AND date = NEW.date;
+END;
+PRAGMA user_version = 7;
 `;

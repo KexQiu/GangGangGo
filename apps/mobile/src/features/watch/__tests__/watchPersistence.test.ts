@@ -11,6 +11,7 @@ import { useToiletTimerSessionStore } from '../../toilet/toiletTimerSessionStore
 import { finishToiletTimer } from '../../toilet/toiletDraftService';
 import { useTrainingStore } from '../../training/trainingStore';
 import { handleWatchEvent } from '../watchEventHandler';
+import { extractWatchEvent } from '../watchMessageParser';
 import type { WatchEvent } from '../watchTypes';
 
 const mocks = vi.hoisted(() => ({
@@ -214,6 +215,28 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     expect(rows('daily_activity_summaries')).toMatchObject([{ training_completed_count: 1 }]);
   });
 
+  it('archives a freshly finalized Watch draft on its last active day and retains the event age limit', async () => {
+    const event = trainingEvent();
+    event.payload.session = {
+      ...event.payload.session,
+      startedAt: '2026-09-26T12:00:00.000Z',
+      endedAt: '2026-09-26T12:00:02.000Z',
+      completedRepetitions: 0,
+      durationSeconds: 2,
+      isCompleted: false,
+      endReason: 'interrupted',
+    };
+    const parsed = extractWatchEvent({ type: 'watch_event', event });
+    expect(parsed).toEqual(event);
+    expect(await handleWatchEvent(parsed!)).toMatchObject({ status: 'accepted' });
+    expect(await handleWatchEvent(parsed!)).toMatchObject({ status: 'duplicate' });
+    expect(rows('training_sessions')).toMatchObject([{ local_date: '2026-09-26', duration_seconds: 2 }]);
+    expect(rows('daily_activity_summaries')).toMatchObject([{ date: '2026-09-26', training_session_count: 1 }]);
+    expect(await handleWatchEvent({ ...event, createdAt: event.payload.session.endedAt })).toMatchObject({
+      status: 'rejected',
+    });
+  });
+
   it('does not revert a newer habit edit when an old ACK was lost', async () => {
     const event: WatchEvent = {
       ...trainingEvent(),
@@ -263,6 +286,33 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     expect(rows('habit_checkins')).toMatchObject([{ bowel: 'not_today' }]);
   });
 
+  it('preserves a later phone clear while accepting another untouched offline field', async () => {
+    const store = useHabitStore.getState();
+    const fromWatch = (
+      id: string,
+      key: 'bowel' | 'water',
+      level: 'good' | 'not_today',
+      fieldVersion = 'empty',
+    ): WatchEvent => ({
+      ...trainingEvent(),
+      id,
+      type: 'habit_toggled',
+      payload: { habitKey: key, level, snapshot: { date, recordVersion: 'empty', fieldVersion } },
+    });
+    await store.setHabitLevel(date, 'bowel', 'good');
+    await store.clearHabitLevel(date, 'bowel');
+    expect(await handleWatchEvent(fromWatch('stale', 'bowel', 'not_today'))).toMatchObject({ status: 'rejected' });
+    expect(await handleWatchEvent(fromWatch('water', 'water', 'good'))).toMatchObject({ status: 'accepted' });
+    store.reset();
+    await store.hydrate();
+    const current = useHabitStore.getState().checkIns[0]!;
+    expect(current).toMatchObject({ bowel: null, water: 'good' });
+    expect(current.watchVersions?.bowel).toMatch(/^[a-f0-9]{32}$/);
+    expect(
+      await handleWatchEvent(fromWatch('reviewed', 'bowel', 'not_today', current.watchVersions!.bowel!)),
+    ).toMatchObject({ status: 'accepted' });
+  });
+
   it('preserves both fields when habit saves overlap', async () => {
     await Promise.all([
       useHabitStore.getState().setHabitLevel(date, 'water', 'good'),
@@ -282,7 +332,7 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     });
     expect(
       await handleWatchEvent({ ...event, id: 'other', owner: { userId: 'B', profileId: 'profile-B' } }),
-    ).toMatchObject({ status: 'rejected' });
+    ).toMatchObject({ status: 'retryable' });
     expect(rows('training_sessions')).toHaveLength(1);
   });
 
@@ -299,7 +349,7 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     mocks.hydrated = false;
     expect(await handleWatchEvent(trainingEvent())).toMatchObject({ status: 'retryable' });
     mocks.hydrated = true;
-    expect(await handleWatchEvent(trainingEvent())).toMatchObject({ status: 'rejected' });
+    expect(await handleWatchEvent(trainingEvent())).toMatchObject({ status: 'retryable' });
     expect(rows('data_sync_outbox')).toHaveLength(0);
   });
 
@@ -307,7 +357,7 @@ describe('save -> SQLite -> visible state -> Watch ACK', () => {
     writeHook = async (sql) => {
       if (sql.includes('INSERT INTO watch_event_receipts')) authSessionContext.beginTransition();
     };
-    expect(await handleWatchEvent(trainingEvent())).toMatchObject({ status: 'rejected' });
+    expect(await handleWatchEvent(trainingEvent())).toMatchObject({ status: 'retryable' });
     expect(rows('training_sessions')).toHaveLength(0);
     expect(rows('watch_event_receipts')).toHaveLength(0);
     expect(useTrainingStore.getState().sessions).toHaveLength(0);

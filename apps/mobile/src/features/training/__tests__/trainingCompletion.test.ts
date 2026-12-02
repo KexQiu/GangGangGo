@@ -39,7 +39,7 @@ describe('training completion navigation', () => {
     await expect(first).resolves.toBe(true);
     await completion.finish(() => draft);
     expect(save).toHaveBeenCalledOnce();
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith(draft.session);
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(draft);
   });
 
   it('stays on the page after failure and retries the original ID, times and owner generation', async () => {
@@ -47,7 +47,11 @@ describe('training completion navigation', () => {
     const onSaved = vi.fn();
     const onError = vi.fn();
     const completion = createTrainingCompletion(save, onSaved, onError);
-    await expect(completion.finish(() => draft)).resolves.toBe(false);
+    const nextDraft: TrainingCompletionDraft = {
+      ...draft,
+      next: { presetId: 'quick', plan: { contractSeconds: 1, relaxSeconds: 3, repetitions: 4 } },
+    };
+    await expect(completion.finish(() => nextDraft)).resolves.toBe(false);
     expect(onSaved).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledOnce();
     await expect(
@@ -55,8 +59,28 @@ describe('training completion navigation', () => {
         throw new Error('must reuse original draft');
       }),
     ).resolves.toBe(true);
-    expect(save.mock.calls.map(([value]) => value)).toEqual([draft, draft]);
-    expect(onSaved).toHaveBeenCalledExactlyOnceWith(draft.session);
+    expect(save.mock.calls.map(([value]) => value)).toEqual([nextDraft, nextDraft]);
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(nextDraft);
+  });
+
+  it('retries the selected next rhythm when preparing the draft initially fails', async () => {
+    const next = { presetId: 'quick' as const, plan: { contractSeconds: 1, relaxSeconds: 3, repetitions: 4 } };
+    const lock = vi.fn().mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    const save = vi.fn();
+    const onSaved = vi.fn();
+    const completion = createTrainingCompletion(save, onSaved, vi.fn());
+    expect(
+      await completion.finish(() => {
+        lock();
+        return { ...draft, next };
+      }),
+    ).toBe(false);
+    expect(await completion.finish(() => draft)).toBe(true);
+    expect(lock).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...draft, next });
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith({ ...draft, next });
   });
 
   it('does not navigate when a stale account draft is refused', async () => {

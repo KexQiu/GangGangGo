@@ -35,7 +35,7 @@ export default function TrainingScreen() {
     <Screen>
       <AppTopBar fallbackHref={routes.home} title="菊花抬" />
 
-      <PageHeader subtitle="上次没练完？点「开始」就能接着上次的进度。" title="小花今日营业" />
+      <PageHeader subtitle="选好节奏后，如果上次还有进度，可以继续或保存后新开一组。" title="小花今日营业" />
 
       <AppCard style={styles.guidanceCard}>
         <Text style={styles.summaryTitle}>开始前确认是否适合</Text>

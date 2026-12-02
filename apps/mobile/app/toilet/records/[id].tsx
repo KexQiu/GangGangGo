@@ -11,6 +11,7 @@ import { AppTopBar } from '../../../src/components/AppTopBar';
 import { PageHeader } from '../../../src/components/PageHeader';
 import { Screen } from '../../../src/components/Screen';
 import { ToiletRecordForm } from '../../../src/features/toilet/ToiletRecordForm';
+import { finishToiletRecordNavigation } from '../../../src/features/toilet/finishToiletRecordNavigation';
 import { getObservationMoment, type ManualRecordTime } from '../../../src/features/toilet/manualObservationTime';
 import {
   applyToiletRecordEdits,
@@ -135,9 +136,19 @@ function RecordEditor({ generation, ready, recordId }: { generation: number; rea
             occurrence.timePrecision !== (session.timePrecision ?? 'minute') ||
             occurrence.localDate !== session.localDate);
         if (edited !== session || timeChanged) {
-          const moment =
-            session.source === 'manual' && occurrence ? { ...occurrence, startedAt: occurrence.endedAt } : {};
-          await useToiletStore.getState().updateSession({ ...edited, ...moment }, target);
+          const correctTimerEnd = Boolean(occurrence && timeChanged && session.source !== 'manual');
+          const next =
+            session.source === 'manual' && occurrence
+              ? { ...edited, ...occurrence, startedAt: occurrence.endedAt }
+              : correctTimerEnd
+                ? { ...edited, ...draft, ...occurrence, source: 'timer' as const }
+                : edited;
+          await useToiletStore.getState().updateSession(next, { ...target, correctTimerEnd });
+          if (next.outcome === 'passed' && (session.outcome !== 'passed' || next.localDate !== session.localDate)) {
+            committed.current = true;
+            await finishToiletRecordNavigation(next, generation, () => navigation.isFocused(), finishEditing);
+            return;
+          }
         }
       }
       finishEditing();
@@ -220,12 +231,14 @@ function RecordEditor({ generation, ready, recordId }: { generation: number; rea
             disabled={busy || conflict}
             onDraftChange={trackChanges}
             initialValue={getEditableToiletRecordDraft(session)}
+            timerRecord={session.source === 'manual' ? undefined : session}
             legacyRecord={session.source ? undefined : session}
             manualMoment={
               session.source === 'manual'
                 ? getObservationMoment(new Date(session.endedAt), session.localDate, session.timePrecision)
                 : undefined
             }
+            recordedLocalDate={session.localDate}
             recordedAt={session.endedAt}
             onOpenSafety={() => router.push(routes.safety)}
             onSubmit={changeRecord}

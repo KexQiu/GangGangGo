@@ -16,6 +16,7 @@ struct WatchOutboundEvent: Codable, Equatable, Sendable {
     var elapsedSeconds: Int?
     var recordDate: String?
     var recordVersion: String?
+    var fieldVersion: String?
     var habitKey: String?
     var level: String?
     var sessionId: String?
@@ -68,19 +69,22 @@ struct WatchOutboundEvent: Codable, Equatable, Sendable {
     }
   }
 
-  static func trainingFinished(owner: WatchEventOwner, session: WatchTrainingRecord)
+  static func trainingFinished(
+    owner: WatchEventOwner, session: WatchTrainingRecord, finalizedAt: String? = nil
+  )
     -> WatchOutboundEvent
   {
     var event = make(owner: owner, type: "training_finished", payload: Payload(session: session))
     event.event.id = session.id
-    event.event.createdAt = session.endedAt
+    event.event.createdAt = finalizedAt ?? session.endedAt
     return event
   }
 
-  static func habitSelected(target: WatchHabitTarget, recordVersion: String, level: String?) -> WatchOutboundEvent {
+  static func habitSelected(target: WatchHabitTarget, recordVersion: String, level: String?, fieldVersion: String? = nil) -> WatchOutboundEvent {
     var payload = Payload(habitKey: target.key, level: level)
     payload.recordDate = target.date
     payload.recordVersion = recordVersion
+    payload.fieldVersion = fieldVersion
     return make(owner: target.owner, type: "habit_selected", payload: payload)
   }
 
@@ -147,9 +151,18 @@ struct WatchHabitTarget: Equatable, Sendable {
 }
 
 struct WatchPendingQueueSnapshot: Equatable, Sendable {
-  var habitTargets: [WatchHabitTarget] = []
-  var count: Int
-  var summaries: [String]
+  struct Item: Equatable, Sendable {
+    let owner: WatchEventOwner
+    let summary: String
+    let habitTarget: WatchHabitTarget?
+  }
+  var items: [Item] = []
+  var habitTargets: [WatchHabitTarget] { items.compactMap(\.habitTarget) }
+  var count: Int { items.count }
+  var summaries: [String] { items.map(\.summary) }
+  func visible(to owner: WatchEventOwner?) -> Self {
+    Self(items: items.filter { $0.owner == owner })
+  }
 }
 
 struct WatchPendingReplayBatch: Sendable {
@@ -267,16 +280,14 @@ actor WatchOfflineEventQueue {
   }
 
   private func makeSnapshot() -> WatchPendingQueueSnapshot {
-    WatchPendingQueueSnapshot(
-      habitTargets: events.compactMap { pending in
-        let event = pending.event
-        guard event.type == "habit_selected", let date = event.payload.recordDate, let key = event.payload.habitKey
-        else { return nil }
-        return WatchHabitTarget(owner: event.owner, date: date, key: key)
-      },
-      count: events.count,
-      summaries: events.map(\.summary)
-    )
+    WatchPendingQueueSnapshot(items: events.map { pending in
+      let event = pending.event
+      var target: WatchHabitTarget?
+      if event.type == "habit_selected", let date = event.payload.recordDate, let key = event.payload.habitKey {
+        target = WatchHabitTarget(owner: event.owner, date: date, key: key)
+      }
+      return .init(owner: event.owner, summary: pending.summary, habitTarget: target)
+    })
   }
 
   private func persistChanges() {

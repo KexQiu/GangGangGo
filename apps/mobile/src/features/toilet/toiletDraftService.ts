@@ -7,7 +7,15 @@ import { getActiveLocalProfileId } from '../../storage/localDataProfile';
 import { commitLocalMutation } from '../../storage/localMutation';
 import { insertToiletSessionRow } from '../../storage/repositories/toiletRepository';
 import { notifyLocalDataChanged } from '../sync/localDataEvents';
-import { applyToiletRecordEdits, createToiletRecordDraft, emptyToiletRecordDraft } from './toiletRecordLogic';
+import {
+  applyToiletRecordEdits,
+  createToiletRecordDraft,
+  emptyToiletRecordDraft,
+  finalizeToiletRecordDraft,
+} from './toiletRecordLogic';
+import type { ManualRecordTime } from './manualObservationTime';
+import { validateCorrectedTimerEnd } from './timerEndCorrection';
+import { getLocalDateKey } from '../habits/habitLogic';
 import { getActiveToiletTimerElapsedSeconds, useToiletTimerSessionStore } from './toiletTimerSessionStore';
 import type { ToiletRecordDraft, ToiletSession } from './toiletTypes';
 
@@ -56,6 +64,7 @@ async function persistFinishedTimer(sessionId: string, endedAt: Date): Promise<s
         id: timer.id,
         startedAt: timer.startedAt,
         endedAt: endedAt.toISOString(),
+        localDate: getLocalDateKey(endedAt),
         source: 'timer',
         ...emptyToiletRecordDraft(getActiveToiletTimerElapsedSeconds(timer, endedAt)),
       };
@@ -129,31 +138,61 @@ export async function getPendingToiletRecord(id: string): Promise<PendingToiletR
   });
 }
 
-export async function updatePendingToiletRecord(entry: PendingToiletRecord, values: ToiletRecordDraft) {
+function editedTimerRecord(
+  original: ToiletSession,
+  values: ToiletRecordDraft,
+  occurrence?: ManualRecordTime,
+): ToiletSession {
+  const record = applyToiletRecordEdits(original, values);
+  const end = occurrence?.endedAt ?? original.endedAt;
+  if (end !== original.endedAt || values.durationSeconds !== original.durationSeconds)
+    validateCorrectedTimerEnd(original.startedAt, end, values.durationSeconds);
+  if (!occurrence || end === original.endedAt) return record;
+  return { ...record, ...values, ...occurrence, source: 'timer' };
+}
+
+export async function updatePendingToiletRecord(
+  entry: PendingToiletRecord,
+  values: ToiletRecordDraft,
+  occurrence?: ManualRecordTime,
+) {
   await commitLocalMutation(entry, async (db, profileId) => {
-    const record = applyToiletRecordEdits(entry.record, values);
+    const row = await findDraft(db, entry.record.id);
+    if (!row || row.profile_id !== profileId || row.state !== 'pending') return;
+    const record = editedTimerRecord(entry.record, values, occurrence);
     // UPDATE 而非 upsert：迟到的自动保存不能复活已保存或放弃的草稿。
     await db.runAsync(
-      "UPDATE toilet_record_drafts SET record_json = $record, updated_at = $now WHERE id = $id AND profile_id = $profileId AND state = 'pending';",
-      { $id: record.id, $profileId: profileId, $record: JSON.stringify(record), $now: new Date().toISOString() },
+      "UPDATE toilet_record_drafts SET ended_at = $endedAt, record_json = $record, updated_at = $now WHERE id = $id AND profile_id = $profileId AND state = 'pending';",
+      {
+        $id: record.id,
+        $profileId: profileId,
+        $endedAt: record.endedAt,
+        $record: JSON.stringify(record),
+        $now: new Date().toISOString(),
+      },
     );
   });
 }
 
-export async function savePendingToiletRecord(entry: PendingToiletRecord, values: ToiletRecordDraft) {
+export async function savePendingToiletRecord(
+  entry: PendingToiletRecord,
+  values: ToiletRecordDraft,
+  occurrence?: ManualRecordTime,
+) {
   if (values.durationSeconds === null || !Number.isInteger(values.durationSeconds) || values.durationSeconds < 0)
     throw new Error('计时记录需要有效的时长。');
+  const record = editedTimerRecord(entry.record, finalizeToiletRecordDraft(values), occurrence);
   await commitLocalMutation(entry, async (db, profileId) => {
     const row = await findDraft(db, entry.record.id);
     if (!row || row.profile_id !== profileId) throw new SessionChangedError();
     if (row.state === 'saved') return;
     if (row.state !== 'pending') throw new Error('这条草稿已放弃。');
     if (row.ended_at < buildLocalDateRange(90).fromDateTime) throw new Error('这份草稿已超出 90 天保留期。');
-    const record = applyToiletRecordEdits(entry.record, values);
     await insertToiletSessionRow(db, profileId, record);
     await markCompleted(db, record.id, profileId, 'saved');
   });
   notifyLocalDataChanged();
+  return record;
 }
 
 export async function discardPendingToiletRecord(entry: PendingToiletRecord) {

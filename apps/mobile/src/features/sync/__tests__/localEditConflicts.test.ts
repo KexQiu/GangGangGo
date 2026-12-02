@@ -22,7 +22,7 @@ vi.mock('../../../api/client', () => ({ dataSyncApi: { push: mocks.push, pull: m
 vi.mock('../../growth/growthEventTracker', () => ({ trackGrowthEvent: vi.fn() }));
 
 const date = getLocalDateKey();
-const endedAt = new Date(`${date}T12:00:00`).toISOString();
+const endedAt = new Date().toISOString();
 const startedAt = new Date(Date.parse(endedAt) - 120_000).toISOString();
 const training = {
   id: 'training-1',
@@ -170,11 +170,11 @@ describe('local edits versus in-flight sync, with real SQLite repositories and s
     const syncing = syncCompleteHealthData();
     await gate.started;
     if (action === 'edit')
-      await useToiletStore.getState().updateSession({ ...toilet, feeling: 'difficult', durationSeconds: 300 });
+      await useToiletStore.getState().updateSession({ ...toilet, feeling: 'difficult', durationSeconds: 90 });
     else await useToiletStore.getState().deleteSession(toilet.id);
     mocks.push.mockImplementationOnce(async (request: DataSyncPushRequest) => {
       expect(rows('toilet_sessions')[0]).toMatchObject(
-        action === 'edit' ? { feeling: 'difficult', duration_seconds: 300 } : { deleted_at: expect.any(String) },
+        action === 'edit' ? { feeling: 'difficult', duration_seconds: 90 } : { deleted_at: expect.any(String) },
       );
       expect(useToiletStore.getState().sessions).toHaveLength(action === 'edit' ? 1 : 0);
       return push(request);
@@ -420,7 +420,7 @@ describe('local edits versus in-flight sync, with real SQLite repositories and s
       failOnce('INSERT INTO data_sync_outbox');
       await expect(
         action === 'edit'
-          ? useToiletStore.getState().updateSession({ ...toilet, durationSeconds: 300 })
+          ? useToiletStore.getState().updateSession({ ...toilet, durationSeconds: 90 })
           : useToiletStore.getState().deleteSession(toilet.id),
       ).rejects.toThrow('disk full');
       expect(useToiletStore.getState().sessions).toMatchObject([{ id: toilet.id, durationSeconds: 120 }]);

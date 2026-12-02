@@ -68,7 +68,20 @@ export function extractWatchEvent(payload: unknown): WatchEvent | null {
       (recordVersion !== 'empty' && !isoDateTimeSchema.safeParse(recordVersion).success)
     )
       return null;
-    return { ...base, type: 'habit_toggled', payload: { ...habit, snapshot: { date: date.data, recordVersion } } };
+    const fieldVersion = data.fieldVersion;
+    if (
+      fieldVersion !== undefined &&
+      (typeof fieldVersion !== 'string' || !/^(?:empty|[a-f0-9]{32})$/.test(fieldVersion))
+    )
+      return null;
+    return {
+      ...base,
+      type: 'habit_toggled',
+      payload: {
+        ...habit,
+        snapshot: { date: date.data, recordVersion, ...(fieldVersion !== undefined ? { fieldVersion } : {}) },
+      },
+    };
   }
   if (
     event.type === 'toilet_timer_action' &&

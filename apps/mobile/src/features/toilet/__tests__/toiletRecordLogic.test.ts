@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getObservationMoment, readObservationTime } from '../manualObservationTime';
+import { correctTimerEnd, getTimerEndMoment } from '../timerEndCorrection';
 
 import {
   acutePainGuidance,
@@ -16,6 +17,9 @@ import {
   applyToiletRecordEdits,
   builtInToiletSignals,
   createToiletRecordDraft,
+  emptyToiletRecordDraft,
+  finalizeToiletRecordDraft,
+  hasConflictingPainObservation,
   getEditableToiletRecordDraft,
   getToiletRecordGuidance,
   getToiletSignalOptions,
@@ -28,6 +32,58 @@ import {
 
 describe('toilet record logic', () => {
   const noSymptoms = { bleeding: false, discomfort: false };
+
+  it('requires an explicit resolution only for confirmed no discomfort plus the built-in abdominal pain', () => {
+    const abdominalPain = builtInToiletSignals.find((signal) => signal.label === '腹痛')!;
+    const conflicted = { ...emptyToiletRecordDraft(300), discomfort: false, signals: [abdominalPain] };
+    expect(hasConflictingPainObservation(conflicted)).toBe(true);
+    expect(() => finalizeToiletRecordDraft(conflicted)).toThrow('确认');
+    expect(finalizeToiletRecordDraft({ ...conflicted, discomfort: true }).signals).toEqual([abdominalPain]);
+    expect(finalizeToiletRecordDraft({ ...conflicted, signals: [] }).discomfort).toBe(false);
+    expect(hasConflictingPainObservation({ ...conflicted, discomfort: null })).toBe(false);
+    expect(hasConflictingPainObservation({ ...conflicted, signals: [{ id: 'custom', label: '以前腹痛' }] })).toBe(
+      false,
+    );
+  });
+
+  it('uses one device-local date and clock after travel and preserves either repeated hour', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    try {
+      const now = new Date('2026-12-04T12:00Z');
+      const original = new Date('2026-12-01T00:00:00Z');
+      const moment = getObservationMoment(original, '2026-12-01', 'minute');
+      expect(moment.date).toBe('2026-11-30');
+      expect(+new Date(readObservationTime({ ...moment, time: '16:05' }, now)) - +original).toBe(300000);
+      const record = { startedAt: '2026-11-01T08:10:00Z', endedAt: '2026-11-01T09:55:00Z', durationSeconds: 6300 };
+      const end = { ...getTimerEndMoment(record.endedAt), time: '01:45:00' };
+      expect(correctTimerEnd(record, end, undefined, now).durationSeconds).toBe(95 * 60);
+      expect(correctTimerEnd(record, { ...end, utcOffsetMinutes: -420 }, undefined, now).durationSeconds).toBe(35 * 60);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('corrects a forgotten timer without assuming when a past pause happened', () => {
+    const startedAt = new Date(2026, 8, 28, 23, 50, 0).toISOString();
+    const endedAt = new Date(2026, 8, 29, 0, 10, 0).toISOString();
+    const now = new Date(2026, 8, 29, 8, 0, 0);
+    const record = { startedAt, endedAt, durationSeconds: 1200 };
+    const earlier = { date: '2026-09-28', time: '23:55' };
+    expect(correctTimerEnd(record, earlier, undefined, now)).toMatchObject({
+      durationSeconds: 300,
+      occurrence: { localDate: earlier.date },
+    });
+    const paused = { ...record, durationSeconds: 900 };
+    expect(() => correctTimerEnd(paused, earlier, undefined, now)).toThrow('确认实际');
+    expect(correctTimerEnd(paused, earlier, 140, now).durationSeconds).toBe(140);
+    expect(() => correctTimerEnd(paused, earlier, 301, now)).toThrow('超过');
+    expect(() => correctTimerEnd(record, { ...earlier, time: '23:49' }, undefined, now)).toThrow('开始计时');
+    expect(() => correctTimerEnd(record, { date: '2026-09-29', time: '08:00:01' }, undefined, now)).toThrow();
+    expect(correctTimerEnd(paused, getTimerEndMoment(endedAt), undefined, now)).toEqual({
+      durationSeconds: 900,
+      occurrence: { localDate: '2026-09-29', endedAt, timePrecision: 'minute' },
+    });
+  });
 
   it('validates local observation dates, including the full 90-day window and future minutes', () => {
     const now = new Date(2026, 11, 1, 9, 15, 30);

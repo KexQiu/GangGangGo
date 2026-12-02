@@ -8,6 +8,7 @@ import {
   sameToiletRecordFields,
 } from '../../features/toilet/toiletRecordLogic';
 import { type ToiletFeeling, type ToiletSession, type ToiletSignalPreset } from '../../features/toilet/toiletTypes';
+import { validateCorrectedTimerEnd } from '../../features/toilet/timerEndCorrection';
 import { getLocalDateKey } from '../../features/habits/habitLogic';
 import { rebuildDailySummaries, rebuildDailySummary } from '../../features/data/dailyData';
 import { enqueueDataMutation } from '../dataSyncOutbox';
@@ -55,7 +56,7 @@ export type ToiletSessionPageOptions = {
 };
 
 export type InsertToiletSessionOptions = LocalMutationOptions & { completedTimerId?: string };
-export type EditToiletSessionOptions = LocalMutationOptions & { original?: ToiletSession };
+export type EditToiletSessionOptions = LocalMutationOptions & { original?: ToiletSession; correctTimerEnd?: boolean };
 export class ToiletRecordChangedError extends Error {
   constructor() {
     super('这条记录在别处改动过了。重新读取后，再决定要改什么。');
@@ -88,8 +89,7 @@ export async function insertToiletSessionRow(
   profileId: string,
   session: ToiletSession,
 ) {
-  const localDate =
-    session.source === 'manual' && session.localDate ? session.localDate : getLocalDateKey(new Date(session.endedAt));
+  const localDate = session.localDate ?? getLocalDateKey(new Date(session.endedAt));
   const updatedAt = new Date().toISOString();
 
   await db.runAsync(
@@ -171,10 +171,13 @@ export async function updateToiletSession(
     if (!existing) throw new Error('这条记录已经不在了。');
     const previousDate = existing.local_date ?? getLocalDateKey(new Date(existing.ended_at));
     const source = existing.source ?? (session.source === 'timer' ? 'timer' : undefined);
-    const endedAt = source === 'manual' ? session.endedAt : existing.ended_at;
+    const correctTimerEnd = Boolean(options.correctTimerEnd && source !== 'manual');
+    const endedAt = source === 'manual' || correctTimerEnd ? session.endedAt : existing.ended_at;
+    if (source !== 'manual' && (correctTimerEnd || session.durationSeconds !== existing.duration_seconds))
+      validateCorrectedTimerEnd(existing.started_at, endedAt, session.durationSeconds);
     const startedAt = source === 'manual' ? endedAt : existing.started_at;
     const localDate =
-      source === 'manual' && session.localDate
+      (source === 'manual' || correctTimerEnd) && session.localDate
         ? session.localDate
         : endedAt === existing.ended_at
           ? previousDate

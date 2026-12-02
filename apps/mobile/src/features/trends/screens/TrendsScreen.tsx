@@ -182,6 +182,11 @@ export default function TrendsScreen() {
           detailReader.reset();
           router.push({ pathname: routes.toiletManual, params: { date } });
         }}
+        onEditHabits={(date, item) => {
+          detailReader.reset();
+          router.push({ pathname: routes.habits, params: item ? { date, item } : { date } });
+        }}
+        today={todayKey}
         onClose={() => {
           detailReader.reset();
           setDetailDate(null);

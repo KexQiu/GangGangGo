@@ -1,4 +1,4 @@
-import { authSessionContext, SessionChangedError } from '../../api/sessionContext';
+import { authSessionContext } from '../../api/sessionContext';
 import {
   commitLocalMutation,
   hasWatchReceipt,
@@ -6,7 +6,6 @@ import {
   type LocalMutationOptions,
 } from '../../storage/localMutation';
 import { getCachedCurrentUser, getCachedFeatureAccess, getCachedEntitlements } from '../account/accountQueryService';
-import { useAuthStore } from '../account/authStore';
 import { getLocalDateKey } from '../habits/habitLogic';
 import { useHabitStore } from '../habits/habitStore';
 import { useAppSettingsStore } from '../settings/appSettingsStore';
@@ -28,11 +27,10 @@ export async function handleWatchEvent(event: WatchEvent): Promise<WatchEventAck
   });
   const owner = authSessionContext.current();
   if (!owner) {
-    const auth = useAuthStore.getState();
-    return ack(!auth.hasHydrated || auth.isLoading ? 'retryable' : 'rejected', '先在 iPhone 上登录原来的账号。');
+    return ack('retryable', '先在 iPhone 上登录原来的账号。');
   }
   if (event.owner.userId !== owner.userId || event.owner.profileId !== owner.profileId)
-    return ack('rejected', 'iPhone 换了账号，这条没有存进现在的账号。');
+    return ack('retryable', '切回原账号后，手表会在保留期内继续同步。');
   const age = Date.now() - Date.parse(event.createdAt);
   if (age > 24 * 60 * 60 * 1000 || age < -5 * 60 * 1000)
     return ack('rejected', '这条操作过期了，或者手表和手机的时间没对上。');
@@ -76,7 +74,7 @@ export async function handleWatchEvent(event: WatchEvent): Promise<WatchEventAck
     return ack('accepted');
   } catch (error) {
     return ack(
-      error instanceof SessionChangedError || error instanceof PermanentMutationError ? 'rejected' : 'retryable',
+      error instanceof PermanentMutationError ? 'rejected' : 'retryable',
       error instanceof Error ? error.message : '保存失败，手表会保留并重试。',
     );
   }
@@ -101,7 +99,7 @@ async function handleHabitToggled(
   if (event.payload.level) {
     return store.setHabitLevel(date, event.payload.habitKey, event.payload.level, {
       ...options,
-      watchPrecondition: { empty: true },
+      watchPrecondition: { empty: true, recordVersion: snapshot?.recordVersion, fieldVersion: snapshot?.fieldVersion },
     });
   }
 

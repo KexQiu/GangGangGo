@@ -1,13 +1,14 @@
-import type { TrainingSession } from './trainingTypes';
+import type { TrainingSelection, TrainingSession } from './trainingTypes';
 
-export type TrainingCompletionDraft = { session: TrainingSession; generation: number };
+export type TrainingCompletionDraft = { session: TrainingSession; generation: number; next?: TrainingSelection };
 
 /** 失败重试复用同一 ID 和结束时刻；保存期间的重复点击共用同一次写入。 */
 export function createTrainingCompletion(
   save: (draft: TrainingCompletionDraft) => Promise<unknown>,
-  onSaved: (session: TrainingSession) => void,
+  onSaved: (draft: TrainingCompletionDraft) => void,
   onError: (error: unknown) => void,
 ) {
+  let firstAttempt: (() => TrainingCompletionDraft) | undefined;
   let draft: TrainingCompletionDraft | null = null;
   let pending: Promise<boolean> | null = null;
   let saved = false;
@@ -16,7 +17,8 @@ export function createTrainingCompletion(
       if (saved) return Promise.resolve(true);
       if (pending) return pending;
       try {
-        draft ??= createDraft();
+        firstAttempt ??= createDraft;
+        draft ??= firstAttempt();
       } catch (error) {
         onError(error);
         return Promise.resolve(false);
@@ -30,7 +32,7 @@ export function createTrainingCompletion(
           return false;
         }
         saved = true;
-        onSaved(current.session);
+        onSaved(current);
         return true;
       })().finally(() => {
         pending = null;

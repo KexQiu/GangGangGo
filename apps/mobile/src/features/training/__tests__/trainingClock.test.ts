@@ -4,6 +4,7 @@ import {
   TrainingClock,
   parseTrainingCheckpoint,
   prepareTrainingSession,
+  snapshotTrainingSelection,
   type TrainingCheckpoint,
 } from '../trainingClock';
 import { getTrainingPreset } from '../presets';
@@ -49,12 +50,52 @@ it('retains the saved plan and paused state across onboarding, and allows review
   const timer = create('quick');
   boundary(timer);
   timer.pause();
-  expect(prepareTrainingSession('beginner', preferences, saved, persist)).toEqual({ guidePresetId: 'quick' });
+  expect(prepareTrainingSession('beginner', preferences, saved, persist)).toEqual({ guidePresetId: 'beginner' });
   const { clock } = prepareTrainingSession('beginner', { ...preferences, onboardingSeen: true }, saved, persist);
   expect(clock?.paused).toBe(true);
   expect(clock?.preset.id).toBe('quick');
   timer.finish('discomfort');
   expect(prepareTrainingSession('beginner', preferences, saved, persist).clock?.draft).toEqual(timer.draft);
+  expect(persist).not.toHaveBeenCalled();
+});
+it.each(['standard', 'beginner'] as const)(
+  'keeps the selected %s rhythm separate until the old group is saved',
+  (requested) => {
+    const old = create('standard');
+    boundary(old);
+    old.pause();
+    const preferences = createDefaultTrainingPreferences();
+    preferences.onboardingSeen = true;
+    preferences.presets[requested].relaxSeconds = 12;
+    const entry = prepareTrainingSession(requested, preferences, saved, vi.fn());
+    expect(entry.clock?.preset).toMatchObject({ id: 'standard', relaxSeconds: 5 });
+    expect(entry.clock?.paused).toBe(true);
+    const frozen = entry.clock!.finish('user_stopped');
+    expect(frozen.plan.relaxSeconds).toBe(5);
+    preferences.presets[requested].relaxSeconds = 20;
+    const selection = snapshotTrainingSelection(entry.selectedPreset!);
+    const next = prepareTrainingSession(
+      selection.presetId,
+      preferences,
+      null,
+      (value) => {
+        saved = value;
+      },
+      selection.plan,
+    );
+    expect(next.clock?.preset).toMatchObject({ id: requested, relaxSeconds: 12 });
+    expect(next.clock?.phase).toBe('prepare');
+    expect(saved?.id).not.toBe(frozen.id);
+    expect(parseTrainingCheckpoint(JSON.stringify(saved))).toMatchObject(selection);
+  },
+);
+it('rejects a malformed new selection before it can write an unusable checkpoint', () => {
+  const persist = vi.fn();
+  const preferences = createDefaultTrainingPreferences();
+  preferences.onboardingSeen = true;
+  const invalid = JSON.parse('{"preset":{"id":"standard"},"generation":1}');
+  expect(() => new TrainingClock(invalid, null, persist)).toThrow('所选节奏');
+  expect(() => prepareTrainingSession('standard', preferences, null, persist, invalid)).toThrow('所选节奏');
   expect(persist).not.toHaveBeenCalled();
 });
 it('prepares without counting, and counts only complete guided cycles for all modes', () => {
@@ -161,7 +202,11 @@ it('restores paused and disallows cross-day continuation, retaining partial prog
   expect(restored.stale).toBe(true);
   restored.resume();
   expect(restored.paused).toBe(true);
-  expect(restored.finish('interrupted')).toMatchObject({ completedRepetitions: 1, isCompleted: false });
+  expect(restored.finish('interrupted')).toMatchObject({
+    completedRepetitions: 1,
+    isCompleted: false,
+    endedAt: '2026-09-29T00:00:00.000Z',
+  });
 });
 it('persists the same ended draft, feedback and times across restart and retries', () => {
   const timer = create();
@@ -308,4 +353,45 @@ it('starts each full phase only after its prompt is committed, excluding a slow 
   timer.sample();
   expect(timer.completedRepetitions).toBe(1);
   expect(timer.elapsedSeconds).toBe(2);
+});
+
+it('never cues a contraction whose checkpoint cannot be written', () => {
+  const persist = vi.fn();
+  const clock = new TrainingClock(
+    'quick',
+    null,
+    persist,
+    () => now,
+    () => wall,
+  );
+  clock.confirmPrompt();
+  now = 3000;
+  clock.sample();
+  const cue = vi.fn();
+  persist.mockImplementationOnce(() => {
+    throw new Error('disk full');
+  });
+  expect(() => clock.confirmPrompt(cue)).toThrow('disk full');
+  expect(cue).not.toHaveBeenCalled();
+  expect(clock.paused).toBe(true);
+  expect(clock.nextTickDelay).toBeNull();
+  clock.resume();
+  clock.confirmPrompt(cue);
+  expect(cue).toHaveBeenCalledExactlyOnceWith('relax');
+});
+
+it('attributes a stalled midnight callback to the last observed second', () => {
+  wall = new Date(2026, 11, 1, 23, 59, 40);
+  const clock = create('quick');
+  clock.confirmPrompt();
+  now += 3000;
+  wall = new Date(+wall + 3000);
+  clock.sample();
+  clock.confirmPrompt();
+  const expected = new Date(+wall + 1000).toISOString();
+  now += 30000;
+  wall = new Date(+wall + 30000);
+  clock.sample();
+  expect(clock.stale).toBe(true);
+  expect(clock.finish('interrupted')).toMatchObject({ durationSeconds: 1, endedAt: expected });
 });

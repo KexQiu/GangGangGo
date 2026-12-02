@@ -10,6 +10,7 @@ struct WatchCoreTestMain {
     try await testFailedEnqueuePreservesQueue()
     try await testBusinessAcknowledgements()
     try testTrainingTimeline()
+    try await testArchivingInterruptedTraining()
     try testToiletHapticTimeline()
     try testRefreshBackoff()
     try testCurrentStateContract()
@@ -315,6 +316,59 @@ struct WatchCoreTestMain {
     try expect(
       record?.startedAt == ISO8601DateFormatter().string(from: start),
       "pause must not shift the recorded start time")
+  }
+
+  private static func testArchivingInterruptedTraining() async throws {
+    let (defaults, suite) = makeDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    var training = WatchTrainingSession(owner: owner, mode: .standard, startedAt: start, uptime: 0)
+    training.sample(at: start.addingTimeInterval(3), uptime: 3)
+    training.confirmPrompt(at: start.addingTimeInterval(3), uptime: 3)
+    let midnight = Calendar.current.startOfDay(for: start)
+    let lateStart = midnight.addingTimeInterval(-20)
+    var stalled = WatchTrainingSession(owner: owner, mode: .standard, startedAt: lateStart, uptime: 0)
+    stalled.sample(at: lateStart.addingTimeInterval(3), uptime: 3)
+    stalled.confirmPrompt(at: lateStart.addingTimeInterval(3), uptime: 3)
+    let delayed = lateStart.addingTimeInterval(33)
+    stalled.sample(at: delayed, uptime: 33)
+    stalled.finish(reason: "interrupted", at: delayed, uptime: 33)
+    let expected = lateStart.addingTimeInterval(3 + Double(stalled.mode.holdSeconds))
+    try expect(stalled.record?.endedAt == ISO8601DateFormatter().string(from: expected),
+      "do not attribute a delayed callback to the next day")
+    let lastActivity = start.addingTimeInterval(5)
+    var cues = 0
+    training.pause(at: lastActivity, uptime: 5) { cues += 1 }
+    training.pause(at: start.addingTimeInterval(6), uptime: 6) { cues += 1 }
+    try expect(
+      cues == 1 && training.elapsedDuration == 2,
+      "system interruptions should release a prompted hold once")
+    let archived = start.addingTimeInterval(2 * 86_400)
+    training.finish(reason: "interrupted", at: archived, uptime: 2 * 86_400)
+    let frozen = training.record!
+    let formatter = ISO8601DateFormatter()
+    try expect(
+      frozen.endedAt == formatter.string(from: lastActivity), "archive on the last active day")
+    let event = WatchOutboundEvent.trainingFinished(
+      owner: owner, session: frozen, finalizedAt: training.finalizedAt)
+    try expect(
+      event.event.createdAt == formatter.string(from: archived),
+      "delivery lifetime starts at finalization")
+    var restored = try JSONDecoder().decode(
+      WatchTrainingSession.self, from: JSONEncoder().encode(training))
+    restored.finish(reason: "user_stopped", at: archived.addingTimeInterval(3600))
+    let retry = WatchOutboundEvent.trainingFinished(
+      owner: owner, session: restored.record!, finalizedAt: restored.finalizedAt)
+    try expect(retry == event, "restart must preserve the event ID, timestamps and archived record")
+    let queue = WatchOfflineEventQueue(defaults: defaults)
+    _ = try await queue.enqueue(event, now: archived)
+    try expect(
+      await queue.snapshot(now: archived.addingTimeInterval(86401)).count == 0,
+      "the archived event still expires in 24 hours")
+    try expect(
+      WatchOutboundEvent.trainingFinished(owner: owner, session: frozen).event.createdAt
+        == frozen.endedAt,
+      "finished drafts from older versions retain their original expiry")
   }
 
   private static func testToiletHapticTimeline() throws {

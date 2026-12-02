@@ -15,6 +15,8 @@ import { useAppTheme } from '../../theme/themeProvider';
 import { stoolColorGuidance } from '../safety/healthGuidance';
 import { type ManualRecordTime, type ObservationMoment, readObservationTime } from './manualObservationTime';
 import { ObservationMomentFields } from './components/ObservationMomentFields';
+import { TimerEndCorrectionSheet } from './components/TimerEndCorrectionSheet';
+import { getTimerEndMoment, validateCorrectedTimerEnd, type TimerRecordTime } from './timerEndCorrection';
 import {
   DurationPickerSheet,
   OptionalChoiceRow,
@@ -25,6 +27,9 @@ import {
 } from './components/ToiletRecordFormFields';
 import { isLongToiletSession, formatToiletDuration } from './toiletLogic';
 import {
+  abdominalPainSignalId,
+  finalizeToiletRecordDraft,
+  hasConflictingPainObservation,
   getToiletRecordGuidance,
   getToiletSignalOptions,
   MAX_TOILET_SIGNALS_PER_SESSION,
@@ -73,9 +78,11 @@ type ToiletRecordFormProps = {
   legacyRecord?: Pick<ToiletRecordDraft, 'feeling' | 'bleeding' | 'discomfort'>;
   onOpenSafety?: () => void;
   manualMoment?: ObservationMoment;
+  timerRecord?: TimerRecordTime;
   recordedAt?: string;
+  recordedLocalDate?: string;
   onSubmit: (draft: ToiletRecordDraft, occurrence?: ManualRecordTime) => Promise<void>;
-  onDraftChange?: (draft: ToiletRecordDraft, timeChanged: boolean) => void;
+  onDraftChange?: (draft: ToiletRecordDraft, timeChanged: boolean, timerEnd?: ManualRecordTime) => void;
   disabled?: boolean;
   submitLabel: string;
 };
@@ -84,7 +91,9 @@ export function ToiletRecordForm({
   initialValue,
   legacyRecord,
   manualMoment,
+  timerRecord,
   recordedAt,
+  recordedLocalDate,
   onOpenSafety,
   onSubmit,
   onDraftChange,
@@ -94,6 +103,9 @@ export function ToiletRecordForm({
   const { colors } = useAppTheme();
   const styles = createToiletRecordFormStyles(colors);
   const [moment, setMoment] = useState(manualMoment);
+  const [correctingEnd, setCorrectingEnd] = useState(false);
+  const [timerEnd, setTimerEnd] = useState<ManualRecordTime>();
+  const displayedEnd = timerRecord && getTimerEndMoment(timerEnd?.endedAt ?? timerRecord.endedAt);
   const [outcome, setOutcome] = useState<ToiletOutcome | null>(initialValue.outcome ?? null);
   const [durationSeconds, setDurationSeconds] = useState(initialValue.durationSeconds);
   const [isDurationPickerVisible, setIsDurationPickerVisible] = useState(false);
@@ -132,9 +144,12 @@ export function ToiletRecordForm({
   ].filter(Boolean);
   const symptoms = { bleeding, discomfort, signals };
   const symptomText = getToiletRecordGuidance(symptoms);
-  const safetyText = getToiletRecordGuidance({ ...symptoms, stoolColor });
+  const visibleStoolColor = outcome === 'not_passed' ? null : stoolColor;
+  const safetyText = getToiletRecordGuidance({ ...symptoms, stoolColor: visibleStoolColor });
+  const painConflict = hasConflictingPainObservation(symptoms);
   const hasLongToilet = isLongToiletSession(currentDuration);
-  const supplementalCount = Number(Boolean(stoolShape)) + Number(Boolean(stoolColor)) + signals.length;
+  const supplementalCount =
+    (outcome === 'not_passed' ? 0 : Number(Boolean(stoolShape)) + Number(Boolean(stoolColor))) + signals.length;
   const supplementalSummary =
     supplementalCount > 0 ? `已补充 ${supplementalCount} 项，可随时再改` : '可记便的形状、颜色和其他观察';
 
@@ -143,11 +158,16 @@ export function ToiletRecordForm({
     onOpenSafety?.();
   }
 
-  const timeChanged = moment?.date !== manualMoment?.date || moment?.time !== manualMoment?.time;
+  const timeChanged =
+    moment?.date !== manualMoment?.date ||
+    moment?.time !== manualMoment?.time ||
+    moment?.utcOffsetMinutes !== manualMoment?.utcOffsetMinutes ||
+    Boolean(timerEnd && timerEnd.endedAt !== timerRecord?.endedAt);
   useEffect(() => {
     onDraftChange?.(
       { bleeding, discomfort, durationSeconds, feeling, outcome, signals, stoolColor, stoolShape },
       timeChanged,
+      timerEnd,
     );
   }, [
     bleeding,
@@ -160,15 +180,8 @@ export function ToiletRecordForm({
     stoolColor,
     stoolShape,
     timeChanged,
+    timerEnd,
   ]);
-  function changeOutcome(next: ToiletOutcome | null) {
-    setOutcome(next);
-    if (next === 'not_passed') {
-      setFeeling(null);
-      setStoolShape(null);
-      setStoolColor(null);
-    }
-  }
 
   useEffect(() => {
     let active = true;
@@ -269,6 +282,14 @@ export function ToiletRecordForm({
       return;
     }
 
+    if (timerRecord && nextDuration !== timerRecord.durationSeconds) {
+      try {
+        validateCorrectedTimerEnd(timerRecord.startedAt, timerEnd?.endedAt ?? timerRecord.endedAt, nextDuration);
+      } catch (error) {
+        setDurationPickerError(error instanceof Error ? error.message : '请核对时长。');
+        return;
+      }
+    }
     setDurationPickerMinutes(minutes);
     setDurationPickerSeconds(seconds);
     setDurationSeconds(nextDuration);
@@ -289,6 +310,8 @@ export function ToiletRecordForm({
     setIsSaving(true);
     setFormError(null);
     try {
+      if (timerRecord && (timerEnd || nextDuration !== timerRecord.durationSeconds))
+        validateCorrectedTimerEnd(timerRecord.startedAt, timerEnd?.endedAt ?? timerRecord.endedAt, nextDuration);
       if (
         manualMoment &&
         outcome === null &&
@@ -305,12 +328,12 @@ export function ToiletRecordForm({
       const occurrence: ManualRecordTime | undefined = moment
         ? {
             endedAt: !timeChanged && recordedAt ? recordedAt : readObservationTime(moment),
-            localDate: moment.date,
+            localDate: !timeChanged && recordedLocalDate ? recordedLocalDate : moment.date,
             timePrecision: moment.time.trim() ? 'minute' : 'day',
           }
-        : undefined;
+        : timerEnd;
       await onSubmit(
-        {
+        finalizeToiletRecordDraft({
           outcome,
           bleeding,
           discomfort,
@@ -319,7 +342,7 @@ export function ToiletRecordForm({
           signals,
           stoolColor,
           stoolShape,
-        },
+        }),
         occurrence,
       );
       setDurationSeconds(nextDuration);
@@ -333,7 +356,38 @@ export function ToiletRecordForm({
 
   return (
     <View style={styles.root} pointerEvents={disabled || isSaving ? 'none' : 'auto'}>
+      {moment && (
+        <Text style={styles.helperText}>
+          日期和钟点按设备当前时区填写。
+          {recordedLocalDate && recordedLocalDate !== manualMoment?.date
+            ? `原记录归在 ${recordedLocalDate}，修改时间后将归到所选日期。`
+            : ''}
+        </Text>
+      )}
       {moment ? <ObservationMomentFields value={moment} onChange={setMoment} /> : null}
+      {timerRecord && displayedEnd ? (
+        <>
+          <Text style={styles.helperText}>
+            计时结束于 {displayedEnd.date} {displayedEnd.time}（设备当地时间）
+          </Text>
+          <AppButton variant="secondary" onPress={() => setCorrectingEnd(true)}>
+            忘记收工？更正结束时间
+          </AppButton>
+          {correctingEnd ? (
+            <TimerEndCorrectionSheet
+              record={{ ...timerRecord, ...timerEnd, durationSeconds }}
+              onClose={() => setCorrectingEnd(false)}
+              onConfirm={(corrected, seconds) => {
+                if (corrected.endedAt !== timerRecord.endedAt) setTimerEnd(corrected);
+                else setTimerEnd(undefined);
+                setDurationSeconds(seconds);
+                setIsDurationManuallyEdited(true);
+                setCorrectingEnd(false);
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
       <Text style={styles.groupTitle}>本次时长{manualMoment ? '（选填）' : ''}</Text>
       <AppCard muted style={styles.durationCard}>
         <View>
@@ -373,7 +427,7 @@ export function ToiletRecordForm({
         <OptionalChoiceRow
           label="这次是否排出（选填）"
           value={outcome}
-          onChange={changeOutcome}
+          onChange={setOutcome}
           options={[
             { label: '已排出', value: 'passed' },
             { label: '未排出', value: 'not_passed' },
@@ -381,6 +435,31 @@ export function ToiletRecordForm({
         />
         <SymptomChoice label="便血或血迹" value={bleeding} onChange={setBleeding} />
         <SymptomChoice label="疼痛或不适" value={discomfort} onChange={setDiscomfort} />
+        {painConflict ? (
+          <AppCard style={{ gap: 8 }}>
+            <Text accessibilityRole="alert" style={styles.choiceLabel}>
+              疼痛记录需要确认
+            </Text>
+            <Text style={styles.helperText}>你选择了「没有疼痛或不适」，也记录了「腹痛」。哪一项符合当时的情况？</Text>
+            <AppButton variant="secondary" onPress={() => setDiscomfort(true)}>
+              有不适，保留腹痛
+            </AppButton>
+            <AppButton
+              variant="secondary"
+              onPress={() => {
+                const abdominalPain = selectedSignals.current.find((signal) => signal.id === abdominalPainSignalId);
+                if (abdominalPain) selectSignal(abdominalPain, false);
+              }}
+            >
+              没有不适，移除腹痛
+            </AppButton>
+          </AppCard>
+        ) : null}
+        {outcome === 'not_passed' && (feeling || stoolShape || stoolColor) ? (
+          <Text style={styles.helperText}>
+            保存「未排出」会略去先前选择的感受、便形和便色。现在改回「已排出」可以恢复这些选择。
+          </Text>
+        ) : null}
       </View>
       {safetyText ? (
         <SafetyCard
@@ -504,7 +583,7 @@ export function ToiletRecordForm({
             </AppCard>
           </>
         ) : null}
-        {stoolColor === 'attention' && !symptomText ? (
+        {visibleStoolColor === 'attention' && !symptomText ? (
           <SafetyCard
             buttonLabel="查看安全说明"
             onOpenSafety={onOpenSafety && openSafetyFromSheet}

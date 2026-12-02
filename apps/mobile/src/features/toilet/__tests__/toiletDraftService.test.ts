@@ -126,6 +126,69 @@ function switchToB() {
 }
 
 describe('toilet drafts and record correction', () => {
+  it('restores hidden passage details in a reopened draft and omits them when saving an unsuccessful attempt', async () => {
+    const entry = await finish();
+    const fields = {
+      ...createToiletRecordDraft(entry.record),
+      outcome: 'not_passed' as const,
+      stoolShape: 'loose' as const,
+      stoolColor: 'attention' as const,
+      feeling: 'difficult' as const,
+      bleeding: true,
+    };
+    await updatePendingToiletRecord(entry, fields);
+    const restored = (await getPendingToiletRecord(timer.id))!;
+    expect(restored.record).toMatchObject(fields);
+    await updatePendingToiletRecord(restored, { ...fields, outcome: 'passed' });
+    expect((await getPendingToiletRecord(timer.id))?.record).toMatchObject({ ...fields, outcome: 'passed' });
+    await savePendingToiletRecord(restored, fields);
+    expect(await getToiletSession(timer.id)).toMatchObject({
+      outcome: 'not_passed',
+      stoolShape: null,
+      stoolColor: null,
+      feeling: null,
+      bleeding: true,
+    });
+    const mutation = database.prepare('SELECT payload_json FROM data_sync_outbox').get();
+    expect(JSON.parse(String(mutation?.payload_json))).toMatchObject({
+      stoolColor: null,
+      stoolShape: null,
+      feeling: null,
+      bleeding: true,
+    });
+  });
+
+  it('persists a corrected pending end and later moves the same timed record between two days', async () => {
+    await finishToiletTimer(timer.id, new Date(2026, 8, 29, 0, 8));
+    const entry = (await getPendingToiletRecord(timer.id))!;
+    const occurrence = { endedAt: endedAt.toISOString(), localDate: '2026-09-28', timePrecision: 'minute' as const };
+    const values = { ...createToiletRecordDraft(entry.record), durationSeconds: 240, bleeding: true };
+    await updatePendingToiletRecord(entry, values, occurrence);
+    const restored = (await getPendingToiletRecord(timer.id))!;
+    expect(restored.record).toMatchObject({ ...occurrence, ...values, startedAt: timer.startedAt });
+    const tooLong = { ...values, durationSeconds: 1200 };
+    await expect(updatePendingToiletRecord(restored, tooLong)).rejects.toThrow('不能超过');
+    await expect(savePendingToiletRecord(restored, tooLong)).rejects.toThrow('不能超过');
+    await savePendingToiletRecord(restored, createToiletRecordDraft(restored.record));
+    const original = (await getToiletSession(timer.id))!;
+    await expect(updateToiletSession({ ...original, durationSeconds: 1200 }, { original })).rejects.toThrow('不能超过');
+    const moved = { ...original, endedAt: new Date(2026, 8, 29, 0, 2).toISOString(), localDate: '2026-09-29' };
+    await updateToiletSession(moved, { original, correctTimerEnd: true });
+    expect((await getDailyDataDetails('2026-09-28')).summary.toilet.sessionCount).toBe(0);
+    expect((await getDailyDataDetails('2026-09-29')).toiletSessions).toMatchObject([
+      { ...moved, durationSeconds: 240, source: 'timer', startedAt: timer.startedAt },
+    ]);
+    const payload = database.prepare('SELECT payload_json FROM data_sync_outbox ORDER BY sequence DESC LIMIT 1').get();
+    expect(JSON.parse(String(payload?.payload_json))).toMatchObject({
+      startedAt: timer.startedAt,
+      endedAt: moved.endedAt,
+      localDate: moved.localDate,
+    });
+    await expect(updateToiletSession(moved, { original, correctTimerEnd: true })).rejects.toThrow('在别处改动');
+    await expect(
+      updateToiletSession({ ...moved, durationSeconds: 10000 }, { original: moved, correctTimerEnd: true }),
+    ).rejects.toThrow('不能超过');
+  });
   it('preserves untouched legacy defaults and only upgrades actively confirmed fields', async () => {
     const initial = await finish();
     const oldRecord = { ...initial.record, source: undefined, feeling: 'normal', bleeding: false, discomfort: false };

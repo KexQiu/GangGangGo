@@ -10,7 +10,12 @@ import { AppButton } from '../../components/AppButton';
 import { AppSheet } from '../../components/AppSheet';
 import { useAppTheme } from '../../theme/themeProvider';
 import { getHabitLevelStandard, habitStandards } from '../habits/habitStandards';
-import { getToiletStoolColorLabel, getToiletStoolShapeLabel } from '../toilet/toiletRecordLogic';
+import { hasBowelRecordConflict } from '../habits/habitLogic';
+import {
+  getToiletStoolColorLabel,
+  getToiletStoolShapeLabel,
+  hasConflictingPainObservation,
+} from '../toilet/toiletRecordLogic';
 import type { ToiletSession } from '../toilet/toiletTypes';
 import { getTrainingPreset } from '../training/presets';
 import type { DailyDataDetails } from './dailyData';
@@ -443,6 +448,8 @@ export function DailyDataDetailModal({
   onClose,
   onEditToiletRecord,
   onAddToiletRecord,
+  onEditHabits,
+  today,
   section,
 }: {
   date: string | null;
@@ -453,6 +460,8 @@ export function DailyDataDetailModal({
   onClose: () => void;
   onEditToiletRecord: (id: string) => void;
   onAddToiletRecord: (date: string) => void;
+  onEditHabits: (date: string, item?: 'bowel') => void;
+  today: string;
   section: DailyDataDetailSection | null;
 }) {
   const { colors } = useAppTheme();
@@ -480,6 +489,11 @@ export function DailyDataDetailModal({
           {section === null || section === 'toilet' ? (
             <AppButton variant="secondary" onPress={() => onAddToiletRecord(date)}>
               补记这一天的排便观察
+            </AppButton>
+          ) : null}
+          {section === null || section === 'habit' ? (
+            <AppButton variant="secondary" onPress={() => onEditHabits(date)}>
+              编辑这天的小账本
             </AppButton>
           ) : null}
           {loading && !details ? <Text style={styles.emptyText}>正在读取当天记录…</Text> : null}
@@ -521,7 +535,9 @@ export function DailyDataDetailModal({
                 />
               ) : null}
               {section === null || section === 'training' ? <TrainingDetails details={details} /> : null}
-              {section === null || section === 'habit' ? <HabitDetails summary={details.summary} /> : null}
+              {section === null || section === 'habit' ? (
+                <HabitDetails details={details} isToday={date === today} onEditHabits={onEditHabits} />
+              ) : null}
             </>
           ) : null}
         </>
@@ -582,9 +598,18 @@ function DetailSummaryMetric({ color, label, value }: { color: string; label: st
   );
 }
 
-function HabitDetails({ summary }: { summary: DailyActivitySummary }) {
+function HabitDetails({
+  details,
+  isToday,
+  onEditHabits,
+}: {
+  details: DailyDataDetails;
+  isToday: boolean;
+  onEditHabits: (date: string, item?: 'bowel') => void;
+}) {
   const { colors } = useAppTheme();
   const styles = createDataStyles(colors);
+  const { summary, toiletSessions } = details;
   const items = [
     ['water', summary.habit.water],
     ['fiber', summary.habit.fiber],
@@ -596,10 +621,20 @@ function HabitDetails({ summary }: { summary: DailyActivitySummary }) {
       <Text style={styles.detailTitle}>小账本细节</Text>
       {items.map(([key, value]) => (
         <View key={key} style={styles.detailRow}>
-          <Text style={styles.detailRowLabel}>{habitStandards[key].title}</Text>
-          <Text style={styles.detailRowValue}>{value ? getHabitLevelStandard(key, value).label : '未记录'}</Text>
+          <Text style={styles.detailRowLabel}>{key === 'water' && !isToday ? '饮水' : habitStandards[key].title}</Text>
+          <Text style={styles.detailRowValue}>
+            {value ? getHabitLevelStandard(key, value, isToday).label : '未记录'}
+          </Text>
         </View>
       ))}
+      {hasBowelRecordConflict(summary.habit.bowel, toiletSessions) ? (
+        <>
+          <Text style={styles.sectionCaption}>这天的排便观察记有“已排出”，请核对小账本里的排便记录。</Text>
+          <AppButton variant="secondary" onPress={() => onEditHabits(summary.date, 'bowel')}>
+            核对这天的排便情况
+          </AppButton>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -657,6 +692,7 @@ function ToiletDetailCard({
   const { colors } = useAppTheme();
   const styles = createDataStyles(colors);
   const timeLabel = session.timePrecision === 'day' ? '仅记日期' : formatTime(session.endedAt);
+  const painConflict = hasConflictingPainObservation(session);
   const labels = [
     session.outcome === 'passed' ? '已排出' : session.outcome === 'not_passed' ? '尝试但未排出' : null,
     !session.source && session.feeling === 'normal'
@@ -667,7 +703,11 @@ function ToiletDetailCard({
     getToiletStoolShapeLabel(session.stoolShape),
     getToiletStoolColorLabel(session.stoolColor),
     ...(session.signals ?? []).map((signal) => signal.label),
-    session.discomfort ? '疼痛或不适' : session.source && session.discomfort === false ? '无疼痛或不适' : null,
+    session.discomfort
+      ? '疼痛或不适'
+      : session.source && session.discomfort === false && !painConflict
+        ? '无疼痛或不适'
+        : null,
     session.bleeding ? '便血或血迹' : session.source && session.bleeding === false ? '未见便血或血迹' : null,
   ].filter(Boolean) as string[];
   const content = (
@@ -682,6 +722,13 @@ function ToiletDetailCard({
       <Text style={styles.sessionToggle}>
         {expanded ? '收起排便详情' : labels.length > 0 ? '展开排便详情' : '未填写排便详情'}
       </Text>
+      {painConflict ? (
+        <Text style={styles.sessionToggle}>
+          {session.source
+            ? '疼痛记录待确认。当时同时选了「腹痛」和「没有疼痛或不适」，可编辑核对。'
+            : '旧版疼痛项未勾选，这条记录另有「腹痛」观察。记得当时情况时可编辑确认。'}
+        </Text>
+      ) : null}
       {expanded && labels.length > 0 ? (
         <View style={styles.detailChips}>
           {labels.map((label, index) => (

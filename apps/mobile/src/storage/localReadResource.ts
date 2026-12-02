@@ -8,7 +8,7 @@ export type LocalReadState<T> = {
   key: string | null;
 };
 
-/** 本地查询共用写入队列；只发布当前资料、当前请求的结果。 */
+/** 查询负责事务隔离；页面只发布当前资料、当前请求的结果。 */
 export class LocalReadResource<T> {
   private request = 0;
   private listeners = new Set<() => void>();
@@ -43,11 +43,7 @@ export class LocalReadResource<T> {
     const previous = this.state.key === key && this.state.generation === generation ? this.state.data : null;
     this.publish({ key, generation, data: previous, phase: 'loading', error: null });
     try {
-      const data = await authSessionContext.runExclusive(generation, async () => {
-        const value = await read();
-        authSessionContext.assertGeneration(generation);
-        return value;
-      });
+      const data = await read();
       if (request !== this.request) return;
       authSessionContext.assertGeneration(generation);
       this.publish({ key, generation, data, phase: this.isEmpty(data) ? 'empty' : 'ready', error: null });

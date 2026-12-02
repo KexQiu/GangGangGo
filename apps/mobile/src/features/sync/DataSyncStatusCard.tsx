@@ -39,7 +39,9 @@ export function DataSyncStatusCard() {
       reader.reset();
       return;
     }
-    void reader.load(current.profileId, () => readDataSyncOverview(current.profileId));
+    void reader.load(current.profileId, () =>
+      authSessionContext.runExclusive(current.generation, () => readDataSyncOverview(current.profileId)),
+    );
   }, [reader]);
 
   useFocusEffect(

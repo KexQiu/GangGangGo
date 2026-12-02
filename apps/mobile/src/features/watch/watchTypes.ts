@@ -24,6 +24,7 @@ export type WatchTodayState = {
   generatedAt: string;
   habits: {
     recordVersion?: string;
+    fieldVersions?: Partial<Record<HabitKey, string | null>>;
     bowelDone: boolean;
     completion: 0 | 1 | 2 | 3 | 4;
     fiberDone: boolean;
@@ -64,7 +65,7 @@ export type WatchEvent =
       payload: {
         habitKey: HabitKey;
         level: HabitRecordLevel | null;
-        snapshot?: { date: string; recordVersion: string };
+        snapshot?: { date: string; recordVersion: string; fieldVersion?: string };
       };
       type: 'habit_toggled';
     }

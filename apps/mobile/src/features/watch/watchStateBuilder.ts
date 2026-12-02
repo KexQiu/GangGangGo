@@ -52,7 +52,9 @@ export function getWatchTodayPreview(now = new Date()): Omit<WatchTodayState, 'r
     date,
     generatedAt: now.toISOString(),
     habits: {
-      ...(canUseActions && habits.hasHydrated ? { recordVersion: storedCheckIn?.updatedAt ?? 'empty' } : {}),
+      ...(canUseActions && habits.hasHydrated
+        ? { recordVersion: storedCheckIn?.updatedAt ?? 'empty', fieldVersions: storedCheckIn?.watchVersions ?? {} }
+        : {}),
       bowelDone: Boolean(checkIn.bowel),
       completion: clampHabitCompletion(calculateHabitCompletion(checkIn)),
       fiberDone: Boolean(checkIn.fiber),

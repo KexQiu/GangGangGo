@@ -1,4 +1,5 @@
 import { type HabitCheckIn, type HabitKey, type HabitLevel, type BowelStatus } from './habitTypes';
+import type { ToiletOutcome } from '../toilet/toiletTypes';
 
 export const habitKeys: HabitKey[] = ['water', 'fiber', 'movement', 'bowel'];
 
@@ -8,6 +9,22 @@ export function getLocalDateKey(date = new Date()): string {
   const day = `${date.getDate()}`.padStart(2, '0');
 
   return `${year}-${month}-${day}`;
+}
+
+export function resolveHabitEditDate(requested: unknown, today: string): string | null {
+  if (requested === undefined) return today;
+  if (typeof requested !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(requested)) return null;
+  const earliest = getLocalDateKey(addDays(new Date(`${today}T12:00:00`), -89));
+  return requested >= earliest && requested <= today && getLocalDateKey(new Date(`${requested}T12:00:00`)) === requested
+    ? requested
+    : null;
+}
+
+export function hasBowelRecordConflict(
+  bowel: BowelStatus | null | undefined,
+  observations: ReadonlyArray<{ outcome?: ToiletOutcome | null }>,
+): boolean {
+  return bowel === 'not_today' && observations.some((observation) => observation.outcome === 'passed');
 }
 
 export function createEmptyHabitCheckIn(date = getLocalDateKey()): HabitCheckIn {
@@ -33,11 +50,13 @@ export function isHabitCheckInComplete(checkIn: HabitCheckIn | null | undefined)
   return calculateHabitCompletion(checkIn) === habitKeys.length;
 }
 
-export function calculateHabitStreak(checkIns: HabitCheckIn[], now = new Date()): number {
+export function getHabitStreakSummary(checkIns: HabitCheckIn[], now = new Date()) {
+  const today = getLocalDateKey(now);
+  const through = isHabitCheckInComplete(checkIns.find((item) => item.date === today)) ? now : addDays(now, -1);
   let streak = 0;
 
   for (let index = 0; index < 365; index += 1) {
-    const date = getLocalDateKey(addDays(now, -index));
+    const date = getLocalDateKey(addDays(through, -index));
     const checkIn = checkIns.find((item) => item.date === date);
 
     if (!isHabitCheckInComplete(checkIn)) {
@@ -47,7 +66,11 @@ export function calculateHabitStreak(checkIns: HabitCheckIn[], now = new Date())
     streak += 1;
   }
 
-  return streak;
+  return { days: streak, throughDate: getLocalDateKey(through) };
+}
+
+export function calculateHabitStreak(checkIns: HabitCheckIn[], now = new Date()): number {
+  return getHabitStreakSummary(checkIns, now).days;
 }
 
 export function calculateRecentHabitStats(checkIns: HabitCheckIn[], days = 7, now = new Date()) {

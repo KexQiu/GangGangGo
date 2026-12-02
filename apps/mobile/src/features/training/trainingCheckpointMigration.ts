@@ -28,6 +28,8 @@ export function migrateTrainingCheckpoint(value: string, now = new Date()): Trai
   const elapsedMs = Math.min(old.elapsedMs, (plan.contractSeconds + plan.relaxSeconds) * plan.repetitions * 1000);
   const completedRepetitions = Math.floor(elapsedMs / ((plan.contractSeconds + plan.relaxSeconds) * 1000));
   const isCompleted = completedRepetitions === plan.repetitions;
+  // 旧版未结束快照没有最后活动时间，只能用开始时间加已记录的活动时长估算。
+  const endedAt = old.endedAt ?? new Date(Date.parse(old.startedAt) + elapsedMs).toISOString();
   return {
     version: 2,
     id: old.id,
@@ -47,7 +49,7 @@ export function migrateTrainingCheckpoint(value: string, now = new Date()): Trai
       presetId: preset.id,
       plan,
       startedAt: old.startedAt,
-      endedAt: old.endedAt ?? new Date(Math.max(Date.parse(old.startedAt), now.getTime())).toISOString(),
+      endedAt,
       durationSeconds: Math.floor(elapsedMs / 1000),
       completedRepetitions,
       isCompleted,

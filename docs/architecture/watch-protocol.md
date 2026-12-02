@@ -6,11 +6,11 @@
 
 `WatchTodayState.account.owner` 在已登录时包含 `userId` 和 `profileId`；匿名态为 `null`。`canUseActions` 表示操作权限。计时状态增加 `toilet.sessionId`，无活动计时时为 `null`。
 
-所有 `watch_event` 包装的事件包含唯一 `id`、`createdAt`、`owner`、类型和最小 payload。计时操作额外包含 `sessionId`。入队后保留原账号和计时标识，换号不能改写事件归属；队列只发送当前 owner 的事件，其他账号的待发送项继续按原归属保留。习惯清除在 Swift 消息中省略 `level`（WCSession property list 不接受 `NSNull`），手机解析后规范为 `null`。iPhone 校验完整字段、数值范围、事件年龄（最多 24 小时，允许时钟超前 5 分钟）、账号和计时目标。
+所有 `watch_event` 包装的事件包含唯一 `id`、`createdAt`、`owner`、类型和最小 payload。计时操作额外包含 `sessionId`。入队后保留原账号和计时标识，换号不能改写事件归属；队列只发送当前 owner 的事件，重连后先向 iPhone 确认当前账号。其他账号的待发送项在保留期内继续等待，首页只展示当前账号的条数和活动类别。习惯清除在 Swift 消息中省略 `level`（WCSession property list 不接受 `NSNull`），手机解析后规范为 `null`。iPhone 校验完整字段、数值范围、事件年龄（最多 24 小时，允许时钟超前 5 分钟）、账号和计时目标。未登录或账号暂不匹配时返回可重试回执。
 
 小账本 `*Done` 表示当天该项已有记录，iPhone 向 Watch 发送的快照只含完成状态和已获操作权限的当日记录版本 `habits.recordVersion`。未填写项可在手表选择实际分档，排便另有“今日未排便”。已填写项先显示记录状态和在 iPhone 查看具体分档的路径，清除需单独点选。手机首页同样先打开分档选项。
 
-`habit_selected` 事件携带 `recordDate` 和打开该项时的 `recordVersion`。选档只写入仍为空的项目。清除时，iPhone 在同一 SQLite 事务内核对当日记录版本、修改记录并保存回执。期间如有改动，保留新记录并提示重新同步。同日另一项的改动也会使旧版本的清除请求失效。旧版手表的 `habit_toggled` 可填入空项；缺少版本的清除请求会被拒绝。旧版手机不识别新事件类型，旧快照没有版本时新版手表提示同步。
+`habit_selected` 事件携带 `recordDate` 和打开该项时的 `recordVersion`。选档须核对单项版本 `fieldVersion`，只写入自读取以来一直为空的项目。单项版本由手机本地保存，不含分档内容。仅携带当日版本的旧版请求按当日版本核对。清除时，iPhone 在同一 SQLite 事务内核对当日记录版本、修改记录并保存回执。期间如有改动，保留新记录并提示重新同步。同日另一项的改动也会使旧版本的清除请求失效。无版本的旧版手表仅可填入本机没有修改标记的空项；缺少版本的清除请求会被拒绝。旧版手机不识别新事件类型，旧快照没有版本时新版手表提示同步。
 
 ## 保存与回执
 
@@ -47,7 +47,7 @@ iPhone 通过 `apps/mobile/modules/watch-connectivity` 本地 Expo Module 暴露
 
 训练事件类型是 `training_finished`，`payload.session` 包含：
 
-- `id`：与事件 ID 相同，前缀 `watch-`，入队和重试保持不变；事件 `createdAt` 固定为本次 `endedAt`。
+- `id` 与事件 ID 相同，前缀为 `watch-`。首次结束练习时冻结事件的 `createdAt`，入队、重启和重试沿用此时间和 ID。跨日整理暂停练习时，记录的 `endedAt` 保留最后活动时间，24 小时发送期限从整理时起算。已有结束草稿继续沿用原 `endedAt` 作为事件时间。
 - `presetId`、`plan: { contractSeconds, relaxSeconds, repetitions }`：开始时的参数快照。
 - `startedAt`、`endedAt`：真实日期；`durationSeconds`：有效活动秒数，排除准备与暂停，可能因暂停重做超过计划总时长。
 - `completedRepetitions`、`isCompleted`：仅完整收缩—放松循环计数；允许部分完成记录。

@@ -14,6 +14,10 @@ struct WatchTodayState: Codable, Equatable {
 
   struct Habits: Codable, Equatable {
     var recordVersion: String? = nil
+    var fieldVersions: [String: String]? = nil
+    func fieldVersion(_ key: String) -> String? {
+      fieldVersions.map { $0[key] ?? "empty" }
+    }
     var bowelDone: Bool
     var completion: Int
     var fiberDone: Bool

@@ -59,7 +59,7 @@ it('pauses immediately when a training screen starts in the background', () => {
   expect(clock.paused).toBe(true);
   stop();
 });
-it('issues one relaxation cue if a prompted contraction stalls in the foreground, and stays quiet in background', () => {
+it('issues one release cue per active contraction interrupted by a stall or an inactive tick', () => {
   let now = 0;
   const clock = new TrainingClock(
     'quick',
@@ -95,8 +95,37 @@ it('issues one relaxation cue if a prompted contraction stalls in the foreground
   now += 1300;
   vi.advanceTimersByTime(1000);
   expect(clock.paused).toBe(true);
-  expect(release).toHaveBeenCalledOnce();
+  expect(release).toHaveBeenCalledTimes(2);
   stop();
+  expect(release).toHaveBeenCalledTimes(2);
+});
+it('cues release once across inactive, background and screen exit, only for a contraction already prompted', () => {
+  let now = 0;
+  const release = vi.fn();
+  const timer = new TrainingClock(
+    'quick',
+    null,
+    () => {},
+    () => now,
+  );
+  timer.confirmPrompt();
+  const lifecycle = startTrainingClockLifecycle(timer, vi.fn(), release);
+  now = 3000;
+  timer.sample();
+  expect(timer.phase).toBe('contract');
+  native.listener?.('inactive');
+  expect(release).not.toHaveBeenCalled();
+  timer.resume();
+  timer.confirmPrompt();
+  now += 1000;
+  timer.sample();
+  timer.confirmPrompt();
+  native.listener?.('inactive');
+  native.listener?.('background');
+  lifecycle();
+  expect(release).toHaveBeenCalledOnce();
+  expect(timer.paused).toBe(true);
+  expect(timer.completedRepetitions).toBe(0);
 });
 it('reports a failed checkpoint and stops counting until an explicit retry', () => {
   let failing = false;

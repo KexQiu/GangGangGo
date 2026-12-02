@@ -20,7 +20,17 @@ import {
 export const MAX_CUSTOM_TOILET_SIGNAL_PRESETS = 8;
 export const MAX_TOILET_SIGNALS_PER_SESSION = 5;
 export const MAX_TOILET_SIGNAL_LABEL_LENGTH = 12;
-const abdominalPainSignalId = 'builtin-abdominal-pain';
+export const abdominalPainSignalId = 'builtin-abdominal-pain';
+
+export function hasConflictingPainObservation(draft: Pick<ToiletRecordDraft, 'discomfort' | 'signals'>) {
+  return draft.discomfort === false && Boolean(draft.signals?.some((signal) => signal.id === abdominalPainSignalId));
+}
+
+/** 草稿保留暂时隐藏的选项，正式记录只保存适用于这次结果的观察。 */
+export function finalizeToiletRecordDraft(draft: ToiletRecordDraft): ToiletRecordDraft {
+  if (hasConflictingPainObservation(draft)) throw new Error('请先确认是否有疼痛或不适，再保存记录。');
+  return draft.outcome === 'not_passed' ? { ...draft, stoolShape: null, stoolColor: null, feeling: null } : draft;
+}
 
 export function emptyToiletRecordDraft(durationSeconds: number | null): ToiletRecordDraft {
   return {

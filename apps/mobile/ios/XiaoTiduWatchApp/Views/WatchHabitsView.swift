@@ -22,7 +22,7 @@ struct WatchHabitsView: View {
             let pending = session.pendingHabitTargets.contains(target)
             Button {
               selection = HabitSelection(item: item, target: target, recorded: recorded,
-                recordVersion: session.todayState.habits.recordVersion)
+                recordVersion: session.todayState.habits.recordVersion, fieldVersion: session.todayState.habits.fieldVersion(item.key))
             } label: {
               VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).fontWeight(.semibold)
@@ -53,7 +53,7 @@ struct WatchHabitsView: View {
               Button(label) { save(level, selected, version) }
             }
             if selected.item.key == "bowel" {
-              Button("今日未排便") { save("not_today", selected, version) }
+              Button("截至目前未排便") { save("not_today", selected, version) }
             }
           }
         } else {
@@ -66,7 +66,7 @@ struct WatchHabitsView: View {
 
   private func save(_ level: String?, _ selection: HabitSelection, _ version: String) {
     WKInterfaceDevice.current().play(.click)
-    session.sendHabitSelection(target: selection.target, recordVersion: version, level: level)
+    session.sendHabitSelection(target: selection.target, recordVersion: version, level: level, fieldVersion: selection.fieldVersion)
     self.selection = nil
   }
 }
@@ -77,6 +77,7 @@ private struct HabitSelection: Identifiable {
   var target: WatchHabitTarget
   var recorded: Bool
   var recordVersion: String?
+  var fieldVersion: String?
 }
 
 private struct WatchHabitItem: Identifiable {

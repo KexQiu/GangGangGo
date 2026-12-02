@@ -104,14 +104,17 @@ struct WatchTrainingView: View {
     }
     .onAppear { restoreTraining() }
     .onDisappear {
-      pauseTraining()
+      pauseTraining(automatic: true)
       if trainingSession?.record != nil { Task { await saveRecord() } }
     }
-    .onChange(of: session.isApplicationActive) { _, active in if !active { pauseTraining() } }
-    .onChange(of: session.todayState.canUseActions) { _, allowed in if !allowed { pauseTraining() }
+    .onChange(of: session.isApplicationActive) { _, active in
+      if !active { pauseTraining(automatic: true) }
+    }
+    .onChange(of: session.todayState.canUseActions) { _, allowed in
+      if !allowed { pauseTraining(automatic: true) }
     }
     .onChange(of: session.todayState.account.owner) { _, _ in
-      pauseTraining()
+      pauseTraining(automatic: true)
       showingCancelConfirmation = false
       error = nil
       trainingSession = nil
@@ -141,12 +144,16 @@ struct WatchTrainingView: View {
   private func persist() {
     if let current = trainingSession { WatchTrainingDraftStore.save(current) }
   }
-  private func pauseTraining() {
+  private func announceRelease() {
+    WKInterfaceDevice.current().play(.click)
+    AccessibilityNotification.Announcement("练习已暂停，请充分放松。").post()
+  }
+  private func pauseTraining(automatic: Bool = false) {
     phaseBoundaryTask?.cancel()
     phaseBoundaryTask = nil
     guard var current = trainingSession, !current.isFinished else { return }
     // 保持已过期检查点的日期，不能通过浏览页面重新使其可继续。
-    if !current.isPaused { current.pause() }
+    if !current.isPaused { current.pause { if automatic { announceRelease() } } }
     trainingSession = current
     persist()
   }
@@ -188,13 +195,10 @@ struct WatchTrainingView: View {
         var active = trainingSession, active.id == id, !active.isPaused,
         active.owner == session.todayState.account.owner
       else {
-        pauseTraining()
+        pauseTraining(automatic: true)
         return
       }
-      active.sample {
-        WKInterfaceDevice.current().play(.click)
-        AccessibilityNotification.Announcement("练习已暂停，请充分放松。").post()
-      }
+      active.sample(onInterruptedContraction: announceRelease)
       trainingSession = active
       persist()
       startPromptedPhase()
@@ -217,7 +221,9 @@ struct WatchTrainingView: View {
     current.submissionLocked = true
     trainingSession = current
     persist()
-    guard let eventId = await session.sendTrainingFinished(owner: current.owner, record: record)
+    guard
+      let eventId = await session.sendTrainingFinished(
+        owner: current.owner, record: record, finalizedAt: current.finalizedAt)
     else {
       guard current.owner == session.todayState.account.owner else { return }
       error = session.lastError ?? "草稿还在手表上，请稍后重试。"
@@ -261,6 +267,9 @@ private struct TrainingModePicker: View {
           .font(.caption2)
           .foregroundStyle(.secondary)
         Text("每次完全松开后再收缩。提示太快可以暂停，也可在手机延长放松时间。出现疼痛或其他不适就停下。")
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+        Text("来电、息屏或节奏提示中断时，先放松再看手表。")
           .font(.caption2)
           .foregroundStyle(.secondary)
 
@@ -350,7 +359,7 @@ private struct TrainingSessionContent: View {
           .font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
           ProgressView(value: snapshot.progress).tint(.green)
           Text("已完成 \(session.completedRepetitions)/\(session.mode.rounds) 次").font(.caption)
-          Text(session.isPaused ? "停止收缩，充分放松，正常呼吸。" : "正常呼吸。来不及放松就暂停，有疼痛或其他不适就停下。").font(.caption2)
+          Text(session.isPaused ? "停止收缩，充分放松，正常呼吸。" : "正常呼吸。提示中断时先放松，出现疼痛或其他不适就停下。").font(.caption2)
           if session.interrupted { Text("节奏已中断，不会补记次数。").font(.caption2) }
           if !canResume { Text("旧日期进度或当前权限不可继续，可结束并保留记录。").font(.caption2) }
           Button(session.isPaused ? "继续，先放松" : "暂停") { onTogglePause() }.disabled(

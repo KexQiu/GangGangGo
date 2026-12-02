@@ -10,13 +10,15 @@ final class WatchConnectivityClient {
   var isSupported = true
   var isReachable: Bool { isReadyToSend }
   var stateJSON = ""
+  var holdRefresh = false
+  var pendingRefresh: ((Result<[String: Any], Error>) -> Void)?
   var sentEvents: [([String: Any], (Result<[String: Any], Error>) -> Void)] = []
   func activate() {}
   func sendMessage(
     _ message: [String: Any], completion: @escaping (Result<[String: Any], Error>) -> Void
   ) {
     if message["type"] as? String == "request_today_state" {
-      completion(.success(["stateJson": stateJSON]))
+      if holdRefresh { pendingRefresh = completion } else { completion(.success(["stateJson": stateJSON])) }
     } else {
       sentEvents.append((message, completion))
     }
@@ -124,9 +126,44 @@ struct WatchSessionManagerTestMain {
     restoredClient.onPayloadReceived?(["stateJson": String(decoding: data, as: UTF8.self)])
     try await Task.sleep(for: .milliseconds(20))
     try expect(restored.todayState == newer, "snapshot ordering must survive restart")
+    try await testOfflineAccountSwitch(state)
     try await testHabitSelections(state)
     try await testReconnect(state, stateJSON: String(decoding: data, as: UTF8.self))
     print("Watch session manager tests passed (mock transport)")
+  }
+
+  @MainActor
+  private static func testOfflineAccountSwitch(_ a: WatchTodayState) async throws {
+    let suite = "com.kex.xiaotidu.offline-owner.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let queue = WatchOfflineEventQueue(defaults: defaults)
+    let client = WatchConnectivityClient()
+    let manager = WatchSessionManager(connectivityClient: client, eventQueue: queue,
+      stateStore: WatchStateStore(state: a))
+    let event = await manager.sendTrainingFinished(owner: a.account.owner!, record: makeRecord())
+    try expect(event != nil && manager.pendingEventCount == 1, "A can queue offline")
+    client.holdRefresh = true
+    client.isReadyToSend = true
+    client.onReachabilityChanged?(true)
+    try await waitFor { client.pendingRefresh != nil }
+    try expect(client.sentEvents.isEmpty, "wait for phone owner before replay")
+    var b = a
+    b.revision += 1
+    b.account.owner = WatchEventOwner(userId: "B", profileId: "profile-B")
+    let bJSON = String(decoding: try JSONEncoder().encode(b), as: UTF8.self)
+    client.pendingRefresh?(.success(["stateJson": bJSON]))
+    try await waitFor { manager.todayState.account.owner == b.account.owner }
+    try expect(client.sentEvents.isEmpty && manager.pendingEventCount == 0 &&
+      manager.pendingEventSummaries.isEmpty, "B must not see A's activity")
+    try expect(await queue.snapshot().count == 1, "A's pending work stays on disk")
+    var returned = a
+    returned.revision = b.revision + 1
+    client.onPayloadReceived?(["stateJson": String(decoding: try JSONEncoder().encode(returned), as: UTF8.self)])
+    try await waitFor { client.sentEvents.count == 1 }
+    try expect(manager.pendingEventCount == 1, "A's queue becomes visible again")
+    client.sentEvents[0].1(.success(["eventId": event!, "status": "accepted"]))
+    try await waitFor { manager.pendingEventCount == 0 }
   }
 
   @MainActor
@@ -136,6 +173,7 @@ struct WatchSessionManagerTestMain {
     state.date = WatchDateParser.localDay()
     state.generatedAt = ISO8601DateFormatter().string(from: Date())
     state.habits.recordVersion = version
+    state.habits.fieldVersions = [:]
     let suite = "com.kex.xiaotidu.habit-tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -151,6 +189,15 @@ struct WatchSessionManagerTestMain {
     try expect(await queue.snapshot().habitTargets == [target], "double tap must leave one pending choice")
     try expect(manager.todayState.habits.bowelDone, "pending clear must not erase confirmed phone state")
     try expect(manager.pendingHabitTargets.contains(target), "mark the edited item as pending")
+
+    let water = WatchHabitTarget(owner: target.owner, date: state.date, key: "water")
+    manager.sendHabitSelection(target: water, recordVersion: "earlier", level: "low", fieldVersion: "empty")
+    try await waitFor { manager.pendingEventCount == 2 }
+    let first = await queue.beginReplay(allowDelivery: true, owner: target.owner)
+    _ = await queue.acknowledge(eventId: first.events[0].id)
+    let second = await queue.beginReplay(allowDelivery: true, owner: target.owner)
+    try expect(second.events.first?.event.payload.fieldVersion == "empty",
+      "persist an independent field version when the displayed item is still unchanged")
   }
 
   @MainActor
@@ -197,12 +244,12 @@ struct WatchSessionManagerTestMain {
   }
 
   @MainActor
-  private static func waitFor(attempts: Int = 100, _ condition: () -> Bool) async throws {
+  private static func waitFor(attempts: Int = 100, line: Int = #line, _ condition: () -> Bool) async throws {
     for _ in 0..<attempts {
       if condition() { return }
       try await Task.sleep(for: .milliseconds(10))
     }
-    throw Failure(message: "timed out waiting for manager")
+    throw Failure(message: "timed out waiting for manager at line \(line)")
   }
   private static func expect(_ condition: Bool, _ message: String) throws {
     if !condition { throw Failure(message: message) }

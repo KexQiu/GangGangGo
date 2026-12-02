@@ -45,7 +45,7 @@ export default function TrainingGuideScreen() {
           trainingEligibilityGuidance,
           '找个舒服的姿势，想象要忍住排气，感觉肛门周围轻轻向内、向上提起。排尿时不要做这项练习。',
           trainingSafetyGuidance,
-          '每次都等肌肉完全松开再收缩。如果提示太快，可以暂停，或在训练设置里延长放松时间。找不到用力的位置或反复难以放松时，请先咨询盆底康复专业人员。',
+          '来电、锁屏或节奏提示中断时，请先放松。每次都等肌肉完全松开再收缩。如果提示太快，可以暂停，或在训练设置里延长放松时间。找不到用力的位置或反复难以放松时，请先咨询盆底康复专业人员。',
         ].map((text) => (
           <AppCard key={text}>
             <Text style={{ color: colors.text, lineHeight: 24 }}>{text}</Text>

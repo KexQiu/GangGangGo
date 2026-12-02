@@ -18,6 +18,10 @@ final class WatchSessionManager: ObservableObject {
   private let connectivityClient: WatchConnectivityClient
   private let eventQueue: WatchOfflineEventQueue
   private let stateStore: WatchStateStore
+  private var pendingSnapshot = WatchPendingQueueSnapshot()
+  private var ownerConfirmed = false
+  private var refreshTimeout: Task<Void, Never>?
+  private var refreshRequest: UUID?
   private var refreshBackoff = WatchRefreshBackoff()
   private var stateRefreshTask: Task<Void, Never>?
   private var isResolvingDelivery = false
@@ -59,6 +63,8 @@ final class WatchSessionManager: ObservableObject {
     deliveryRetryTask = nil
 
     guard isActive else {
+      ownerConfirmed = false
+      cancelRefreshRequest()
       return
     }
 
@@ -67,12 +73,15 @@ final class WatchSessionManager: ObservableObject {
     flushPendingEventsIfPossible()
   }
 
-  func sendTrainingFinished(owner: WatchEventOwner, record: WatchTrainingRecord) async -> String? {
+  func sendTrainingFinished(
+    owner: WatchEventOwner, record: WatchTrainingRecord, finalizedAt: String? = nil
+  ) async -> String? {
     guard ensureActionAllowed(), owner == todayState.account.owner else {
       lastError = "草稿还在手表上。切回原来的账号，恢复手表操作后再保存。"
       return nil
     }
-    let event = WatchOutboundEvent.trainingFinished(owner: owner, session: record)
+    let event = WatchOutboundEvent.trainingFinished(
+      owner: owner, session: record, finalizedAt: finalizedAt)
     // 调用方只有在入队完成后才清除草稿。
     guard await enqueueForDelivery(event) else { return nil }
     trainingDelivery = (event.id, .retry)
@@ -80,18 +89,18 @@ final class WatchSessionManager: ObservableObject {
     return event.id
   }
 
-  func sendHabitSelection(target: WatchHabitTarget, recordVersion: String, level: String?) {
+  func sendHabitSelection(target: WatchHabitTarget, recordVersion: String, level: String?, fieldVersion: String? = nil) {
     guard ensureActionAllowed(), !pendingHabitTargets.contains(target) else { return }
     guard target.owner == todayState.account.owner, target.date == todayState.date,
       target.date == WatchDateParser.localDay(),
-      todayState.habits.recordVersion == recordVersion
+      (level != nil && fieldVersion != nil ? todayState.habits.fieldVersion(target.key) == fieldVersion : todayState.habits.recordVersion == recordVersion)
     else {
       lastError = "小账本已变化。请同步后重新查看。"
       requestLatestStateIfPossible()
       return
     }
     pendingHabitTargets.append(target)
-    sendOrQueue(.habitSelected(target: target, recordVersion: recordVersion, level: level))
+    sendOrQueue(.habitSelected(target: target, recordVersion: recordVersion, level: level, fieldVersion: fieldVersion))
   }
 
   func sendToiletAction(_ action: String, elapsedSeconds: Int) {
@@ -140,6 +149,8 @@ final class WatchSessionManager: ObservableObject {
     isReachable = reachable
 
     guard reachable else {
+      ownerConfirmed = false
+      cancelRefreshRequest()
       if isApplicationActive {
         scheduleStateRefreshRetry()
       }
@@ -147,6 +158,8 @@ final class WatchSessionManager: ObservableObject {
     }
 
     if didReconnect {
+      ownerConfirmed = false
+      cancelRefreshRequest()
       deliveryRetryTask?.cancel()
       deliveryRetryTask = nil
       deliveryBackoff.reset()
@@ -181,6 +194,7 @@ final class WatchSessionManager: ObservableObject {
       finishDelivery(event, disposition: .retry, message: "这条操作没发出去，先留在手表上，等会儿再试。")
       return
     }
+    lastError = nil
     let attempt = UUID()
     deliveryAttempts[event.id] = attempt
     deliveryTimeouts[event.id] = Task { @MainActor [weak self] in
@@ -207,10 +221,11 @@ final class WatchSessionManager: ObservableObject {
     deliveryTimeouts.removeValue(forKey: event.id)?.cancel()
     switch result {
     case .success(let reply):
-      let disposition = WatchDeliveryDisposition.classify(reply, eventId: event.id)
+      var disposition = WatchDeliveryDisposition.classify(reply, eventId: event.id)
       if reply["eventId"] as? String == event.id && event.event.owner == todayState.account.owner {
         _ = updateStateIfPresent(in: reply, replay: false)
       }
+      if disposition == .rejected && event.event.owner != todayState.account.owner { disposition = .retry }
       finishDelivery(event, disposition: disposition, message: reply["message"] as? String)
     case .failure(let error):
       finishDelivery(event, disposition: .retry, message: friendlyConnectivityMessage(for: error))
@@ -225,6 +240,11 @@ final class WatchSessionManager: ObservableObject {
       let snapshot = await eventQueue.resolve(eventId: event.id, disposition: disposition)
       guard let self else { return }
       applyPendingSnapshot(snapshot)
+      guard event.event.owner == todayState.account.owner else {
+        isResolvingDelivery = false
+        flushPendingEventsIfPossible()
+        return
+      }
       if trainingDelivery?.eventId == event.id { trainingDelivery = (event.id, disposition) }
       switch disposition {
       case .accepted, .duplicate:
@@ -261,6 +281,7 @@ final class WatchSessionManager: ObservableObject {
     guard connectivityClient.isReadyToSend, deliveryRetryTask == nil, !isResolvingDelivery,
       deliveryAttempts.isEmpty
     else { return }
+    guard ownerConfirmed else { requestLatestStateIfPossible(); return }
     let owner = todayState.account.owner
     let allowDelivery = todayState.account.isLoggedIn && todayState.canUseActions
     Task { [weak self, eventQueue] in
@@ -268,7 +289,15 @@ final class WatchSessionManager: ObservableObject {
       else { return }
       let batch = await eventQueue.beginReplay(allowDelivery: allowDelivery, owner: owner)
       applyPendingSnapshot(batch.snapshot)
-      for event in batch.events { deliver(event) }
+      for event in batch.events {
+        if ownerConfirmed && connectivityClient.isReadyToSend && todayState.canUseActions
+          && todayState.account.owner == event.event.owner {
+          deliver(event)
+        } else {
+          applyPendingSnapshot(await eventQueue.deliveryFailed(eventId: event.id))
+          if ownerConfirmed && todayState.account.owner != event.event.owner { flushPendingEventsIfPossible() }
+        }
+      }
     }
   }
 
@@ -280,9 +309,11 @@ final class WatchSessionManager: ObservableObject {
   }
 
   private func applyPendingSnapshot(_ snapshot: WatchPendingQueueSnapshot) {
-    pendingHabitTargets = snapshot.habitTargets
-    pendingEventCount = snapshot.count
-    pendingEventSummaries = snapshot.summaries
+    pendingSnapshot = snapshot
+    let visible = snapshot.visible(to: todayState.account.isLoggedIn ? todayState.account.owner : nil)
+    pendingHabitTargets = visible.habitTargets
+    pendingEventCount = visible.count
+    pendingEventSummaries = visible.summaries
   }
 
   @discardableResult
@@ -310,9 +341,17 @@ final class WatchSessionManager: ObservableObject {
     }
 
     // Applies to unsolicited state, refresh replies and ACK snapshots alike.
-    guard decodedState.revision > todayState.revision else { return false }
+    guard decodedState.revision > todayState.revision else { return decodedState == todayState }
+    if decodedState.account.owner != todayState.account.owner {
+      deliveryRetryTask?.cancel()
+      deliveryRetryTask = nil
+      deliveryBackoff.reset()
+      lastAckMessage = nil
+      trainingDelivery = nil
+    }
 
     todayState = decodedState
+    applyPendingSnapshot(pendingSnapshot)
     refreshBackoff.reset()
     cancelStateRefreshRetry()
     lastError = nil
@@ -359,6 +398,15 @@ final class WatchSessionManager: ObservableObject {
       return
     }
 
+    guard refreshRequest == nil else { return }
+    let request = UUID()
+    refreshRequest = request
+    refreshTimeout = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .seconds(15)) } catch { return }
+      guard let self, refreshRequest == request else { return }
+      cancelRefreshRequest()
+      scheduleStateRefreshRetry()
+    }
     connectivityClient.sendMessage(
       [
         "requestedAt": ISO8601DateFormatter().string(from: Date()),
@@ -366,15 +414,16 @@ final class WatchSessionManager: ObservableObject {
       ]
     ) { [weak self] result in
       Task { @MainActor [weak self] in
-        guard let self else {
-          return
-        }
-
+        guard let self, refreshRequest == request else { return }
+        cancelRefreshRequest()
         switch result {
         case .success(let reply):
-          if !updateStateIfPresent(in: reply) {
-            lastError = nil
+          guard updateStateIfPresent(in: reply, replay: false) else {
+            scheduleStateRefreshRetry()
+            return
           }
+          ownerConfirmed = true
+          flushPendingEventsIfPossible()
           refreshBackoff.reset()
           cancelStateRefreshRetry()
         case .failure(let error):
@@ -406,6 +455,12 @@ final class WatchSessionManager: ObservableObject {
       stateRefreshTask = nil
       requestLatestStateIfPossible()
     }
+  }
+
+  private func cancelRefreshRequest() {
+    refreshTimeout?.cancel()
+    refreshTimeout = nil
+    refreshRequest = nil
   }
 
   private func cancelStateRefreshRetry() {

@@ -89,6 +89,7 @@ it('sends a revision only for loaded editable habits and keeps specific tiers of
     movementDone: false,
     completion: 1,
     recordVersion: habits.row.updatedAt,
+    fieldVersions: {},
   });
   habits.hasHydrated = false;
   expect(buildWatchTodayState().habits.recordVersion).toBeUndefined();

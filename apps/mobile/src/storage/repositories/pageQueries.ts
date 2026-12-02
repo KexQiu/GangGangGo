@@ -1,20 +1,23 @@
-export const habitCheckInPageSql = `
+export const getHabitCheckInPageSql = (includeCleared = false) => `
   SELECT
     date,
     water,
     fiber,
     movement,
     bowel,
+    watch_versions, deleted_at,
     updated_at
   FROM habit_checkins
   WHERE profile_id = (SELECT value FROM app_metadata WHERE key = 'active_profile_id')
-    AND deleted_at IS NULL
+    ${includeCleared ? '' : 'AND deleted_at IS NULL'}
     AND ($fromDate IS NULL OR date >= $fromDate)
     AND ($toDateExclusive IS NULL OR date < $toDateExclusive)
     AND ($cursorDate IS NULL OR date < $cursorDate)
   ORDER BY date DESC
   LIMIT $queryLimit;
 `;
+
+export const habitCheckInPageSql = getHabitCheckInPageSql();
 
 export const toiletSessionPageSql = `
   SELECT

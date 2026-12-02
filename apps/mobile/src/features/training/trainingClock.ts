@@ -4,7 +4,13 @@ import {
   type TrainingPreferences,
 } from '@xiaotidu/contracts';
 import { getTrainingPreset, isTrainingPresetId } from './presets';
-import type { TrainingPreset, TrainingSession, TrainingFeedback, TrainingEndReason } from './trainingTypes';
+import type {
+  TrainingPreset,
+  TrainingSelection,
+  TrainingSession,
+  TrainingFeedback,
+  TrainingEndReason,
+} from './trainingTypes';
 
 export const TRAINING_LATE_TOLERANCE_MS = 250;
 export type ClockPhase = 'prepare' | 'contract' | 'relax' | 'ended';
@@ -63,14 +69,26 @@ function localDay(date: Date) {
 }
 
 export function prepareTrainingSession(
-  presetId: string | undefined,
+  requestedId: string | undefined,
   preferences: TrainingPreferences,
   saved: TrainingCheckpoint | null,
   persist: (checkpoint: TrainingCheckpoint) => void,
+  requestedPlan?: TrainingSelection['plan'],
 ) {
-  const base = getTrainingPreset(saved?.presetId ?? presetId);
+  const base = getTrainingPreset(requestedId ?? saved?.presetId);
   if (!preferences.onboardingSeen && !saved?.draft) return { guidePresetId: base.id } as const;
-  return { clock: new TrainingClock({ ...base, ...preferences.presets[base.id] }, saved, persist) } as const;
+  const plan = requestedPlan ?? preferences.presets[base.id];
+  if (!validTrainingParameters(base.id, plan)) throw new Error('无法读取所选节奏，请返回训练页重新选择。');
+  const selectedPreset = { ...base, ...plan };
+  return { selectedPreset, clock: new TrainingClock(selectedPreset, saved, persist) } as const;
+}
+
+export function snapshotTrainingSelection(preset: TrainingPreset): TrainingSelection {
+  const { id: presetId, contractSeconds, relaxSeconds, repetitions } = preset;
+  const plan = { contractSeconds, relaxSeconds, repetitions };
+  if (!isTrainingPresetId(presetId) || !validTrainingParameters(presetId, plan))
+    throw new Error('无法读取所选节奏，请返回训练页重新选择。');
+  return { presetId, plan };
 }
 
 /** 阶段只能在收到边界回调后推进；墙钟仅用于记录日期。 */
@@ -92,6 +110,7 @@ export class TrainingClock {
   ) {
     const chosen = typeof preset === 'object' ? preset : getTrainingPreset(preset);
     this.preset = saved ? { ...getTrainingPreset(saved.presetId), ...saved.plan } : { ...chosen };
+    const selection = snapshotTrainingSelection(this.preset);
     this.totalSeconds = (this.preset.contractSeconds + this.preset.relaxSeconds) * this.preset.repetitions;
     this.recovered = saved !== null;
     const now = this.wallNow().toISOString();
@@ -100,12 +119,7 @@ export class TrainingClock {
       : {
           version: 2,
           id: `training-${this.wallNow().getTime().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
-          presetId: this.preset.id,
-          plan: {
-            contractSeconds: this.preset.contractSeconds,
-            relaxSeconds: this.preset.relaxSeconds,
-            repetitions: this.preset.repetitions,
-          },
+          ...selection,
           startedAt: now,
           updatedAt: now,
           elapsedMs: 0,
@@ -128,13 +142,18 @@ export class TrainingClock {
   get paused() {
     return this.runningSince === null && !this.awaitingPrompt;
   }
+  get isContractionPromptActive() {
+    return this.phase === 'contract' && this.runningSince !== null;
+  }
   get promptRevision() {
     return this.promptSequence;
   }
-  confirmPrompt() {
+  confirmPrompt(cue?: (phase: 'contract' | 'relax') => void) {
     if (!this.awaitingPrompt || this.finished) return false;
+    if (this.phase === 'relax') cue?.('relax');
     this.checkpoint.updatedAt = this.wallNow().toISOString();
     this.save();
+    if (this.phase === 'contract') cue?.('contract');
     this.awaitingPrompt = false;
     // 保存期间无法确认提示有效的时间不占用新阶段。
     this.runningSince = this.monotonicNow();
@@ -188,10 +207,9 @@ export class TrainingClock {
 
   sample() {
     if (this.paused || this.finished || this.awaitingPrompt) return;
-    this.checkpoint.updatedAt = this.wallNow().toISOString();
     const delta = this.delta();
     const remaining = this.phaseDurationMs() - this.checkpoint.phaseElapsedMs;
-    this.accumulate(Math.min(delta, remaining));
+    this.recordObservation(delta, remaining);
     this.runningSince = this.monotonicNow();
     if (delta > remaining + TRAINING_LATE_TOLERANCE_MS) {
       this.runningSince = null;
@@ -214,8 +232,7 @@ export class TrainingClock {
   }
   pause() {
     if (!this.paused && !this.finished) {
-      this.accumulate(this.observedDelta());
-      this.checkpoint.updatedAt = this.wallNow().toISOString();
+      this.recordObservation(this.delta(), this.phaseDurationMs() - this.checkpoint.phaseElapsedMs);
     }
     this.runningSince = null;
     this.awaitingPrompt = false;
@@ -231,6 +248,7 @@ export class TrainingClock {
   finish(reason: TrainingEndReason = 'user_stopped'): TrainingSession {
     if (this.checkpoint.draft) return this.checkpoint.draft;
     this.pause();
+    const endedAt = this.stale ? this.checkpoint.updatedAt : this.wallNow().toISOString();
     const completed = this.completedRepetitions === this.preset.repetitions;
     this.checkpoint.phase = 'ended';
     this.checkpoint.draft = {
@@ -238,7 +256,7 @@ export class TrainingClock {
       presetId: this.preset.id,
       plan: { ...this.checkpoint.plan },
       startedAt: this.checkpoint.startedAt,
-      endedAt: this.wallNow().toISOString(),
+      endedAt,
       durationSeconds: Math.floor(this.checkpoint.elapsedMs / 1000),
       completedRepetitions: this.completedRepetitions,
       isCompleted: completed,
@@ -267,6 +285,12 @@ export class TrainingClock {
   }
   private observedDelta() {
     return Math.min(this.delta(), Math.max(0, this.phaseDurationMs() - this.checkpoint.phaseElapsedMs));
+  }
+  private recordObservation(delta: number, remaining: number) {
+    const observed = Math.min(delta, remaining);
+    this.accumulate(observed);
+    const lastActivity = this.wallNow().getTime() - (delta - observed);
+    this.checkpoint.updatedAt = new Date(Math.max(Date.parse(this.checkpoint.startedAt), lastActivity)).toISOString();
   }
   private accumulate(delta: number) {
     if (this.phase !== 'prepare' && this.phase !== 'ended') this.checkpoint.elapsedMs += delta;

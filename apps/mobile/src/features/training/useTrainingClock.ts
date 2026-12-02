@@ -8,14 +8,25 @@ import { authSessionContext } from '../../api/sessionContext';
 import { defaultLocalProfileId } from '../../storage/localDataProfile';
 import { useAuthStore } from '../account/authStore';
 import { prepareTrainingSession, type TrainingClock } from './trainingClock';
+import type { TrainingPreset, TrainingSelection } from './trainingTypes';
 import { startTrainingClockLifecycle } from './trainingClockLifecycle';
 import { useTrainingPreferencesStore } from './trainingPreferencesStore';
 
-export function useTrainingClock(presetId: string | undefined) {
+export function useTrainingClock(
+  requestedId: string | undefined,
+  requestedPlan?: TrainingSelection['plan'],
+  selectedGeneration?: number,
+) {
   const router = useRouter();
-  const runtime = useRef<{ clock: TrainingClock; generation: number; key: string } | null>(null);
+  const runtime = useRef<{
+    clock: TrainingClock;
+    generation: number;
+    key: string;
+    selectedPreset: TrainingPreset;
+  } | null>(null);
   const accountReady = useAuthStore((state) => state.hasHydrated && !state.isLoading);
   const generation = useAuthStore(() => authSessionContext.getGeneration());
+  const selectionExpired = selectedGeneration !== undefined && generation !== selectedGeneration;
   const lifecycle = useRef<ReturnType<typeof startTrainingClockLifecycle> | null>(null);
   const [, redraw] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +39,7 @@ export function useTrainingClock(presetId: string | undefined) {
   }, []);
   useFocusEffect(
     useCallback(() => {
-      if (!accountReady || (runtime.current && runtime.current.generation !== generation)) return;
+      if (!accountReady || selectionExpired || (runtime.current && runtime.current.generation !== generation)) return;
       let disposed = false;
       setReady(false);
       setError(null);
@@ -44,15 +55,21 @@ export function useTrainingClock(presetId: string | undefined) {
             const key = `xiaotidu-active-training-v2:${profileId}`;
             const oldKey = `xiaotidu-active-training:${profileId}`;
             const saved = loadTrainingCheckpoint(AsyncStorage, key, oldKey);
-            const entry = prepareTrainingSession(presetId, preferences.preferences, saved, (checkpoint) => {
-              authSessionContext.assertGeneration(generation);
-              AsyncStorage.setItemSync(key, JSON.stringify(checkpoint));
-            });
+            const entry = prepareTrainingSession(
+              requestedId,
+              preferences.preferences,
+              saved,
+              (checkpoint) => {
+                authSessionContext.assertGeneration(generation);
+                AsyncStorage.setItemSync(key, JSON.stringify(checkpoint));
+              },
+              requestedPlan,
+            );
             if (entry.guidePresetId) {
               router.replace({ pathname: '/training/guide', params: { presetId: entry.guidePresetId } });
               return;
             }
-            runtime.current = { clock: entry.clock, generation, key };
+            runtime.current = { clock: entry.clock, generation, key, selectedPreset: entry.selectedPreset };
           }
           lifecycle.current = startTrainingClockLifecycle(runtime.current.clock, publish, () => {
             if (!authSessionContext.isGenerationCurrent(generation)) return;
@@ -72,15 +89,20 @@ export function useTrainingClock(presetId: string | undefined) {
       };
       // 点「重新读取训练进度」时，页面仍在前台，也要再执行一次读取。
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [accountReady, generation, presetId, publish, readAttempt, router]),
+    }, [accountReady, generation, requestedId, requestedPlan, selectionExpired, publish, readAttempt, router]),
   );
   const confirmPrompt = useCallback(() => {
     const current = runtime.current;
     if (!current) return;
     try {
       authSessionContext.assertGeneration(current.generation);
-      if (AppState.currentState !== 'active') current.clock.pause();
-      else current.clock.confirmPrompt();
+      if (AppState.currentState !== 'active') lifecycle.current?.pause();
+      else
+        current.clock.confirmPrompt((phase) => {
+          void (
+            phase === 'contract' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync()
+          ).catch(() => undefined);
+        });
       lifecycle.current?.refresh();
       publish(null);
     } catch (error) {
@@ -110,12 +132,13 @@ export function useTrainingClock(presetId: string | undefined) {
     AsyncStorage.removeItemSync(current.key);
     runtime.current = null;
   }
-  const ownerChanged = runtime.current !== null && runtime.current.generation !== generation;
+  const ownerChanged = selectionExpired || (runtime.current !== null && runtime.current.generation !== generation);
   const clock = accountReady && !ownerChanged ? runtime.current?.clock : undefined;
   return {
     ready: ready && Boolean(clock),
     error: ownerChanged ? '账号已切换，请回到训练页。' : error,
     clock,
+    selectedPreset: clock ? runtime.current?.selectedPreset : undefined,
     generation: runtime.current?.generation,
     elapsedSeconds: clock?.elapsedSeconds ?? 0,
     isPaused: clock?.paused ?? true,

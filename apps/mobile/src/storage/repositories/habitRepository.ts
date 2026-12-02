@@ -5,7 +5,7 @@ import { rebuildDailySummary } from '../../features/data/dailyData';
 import { enqueueDataMutation } from '../dataSyncOutbox';
 import { initializeDatabase } from '../db';
 import { normalizePageSize, type Page } from '../pagination';
-import { habitCheckInPageSql } from './pageQueries';
+import { getHabitCheckInPageSql } from './pageQueries';
 
 type HabitCheckInRow = {
   bowel: string | null;
@@ -13,18 +13,21 @@ type HabitCheckInRow = {
   fiber: string | null;
   movement: string | null;
   updated_at: string;
+  watch_versions: string;
+  deleted_at: string | null;
   water: string | null;
 };
 
 export type HabitCheckInPageOptions = {
   cursor?: string;
   fromDate?: string;
+  includeCleared?: boolean;
   limit?: number;
   toDateExclusive?: string;
 };
 
 export type HabitMutationOptions = LocalMutationOptions & {
-  watchPrecondition?: { empty: true } | { recordVersion: string };
+  watchPrecondition?: { empty: true; recordVersion?: string; fieldVersion?: string } | { recordVersion: string };
 };
 
 export async function saveHabitLevel(
@@ -35,24 +38,33 @@ export async function saveHabitLevel(
 ) {
   if (level === 'not_today' && key !== 'bowel') throw new Error('今日未排便仅适用于排便记录。');
   return commitLocalMutation(options, async (db, profileId) => {
-    const previous = await db.getFirstAsync<HabitCheckInRow>(
-      'SELECT date, water, fiber, movement, bowel, updated_at FROM habit_checkins WHERE profile_id = $profileId AND date = $date AND deleted_at IS NULL;',
+    const row = await db.getFirstAsync<HabitCheckInRow>(
+      'SELECT * FROM habit_checkins WHERE profile_id = $profileId AND date = $date;',
       { $profileId: profileId, $date: date },
     );
+    const previous = row ? rowToHabitCheckIn(row) : null;
     // Check the watch snapshot inside the same SQLite transaction as the write and receipt.
     const guard = options.watchPrecondition;
-    if (
-      guard &&
-      ('empty' in guard
-        ? previous?.[key] != null
-        : previous?.updated_at !== guard.recordVersion || previous[key] == null)
-    ) {
-      throw new PermanentMutationError('手机上的小账本已更新。已保留新记录，请同步后再查看。');
+    if (guard) {
+      const fieldVersion = previous?.watchVersions?.[key] ?? 'empty';
+      const dayVersion = previous?.updatedAt ?? 'empty';
+      let matches: boolean;
+      if ('empty' in guard) {
+        // Older clients supplied just the day version, or no version at all.
+        const unchanged =
+          guard.fieldVersion !== undefined
+            ? guard.fieldVersion === fieldVersion
+            : guard.recordVersion !== undefined
+              ? guard.recordVersion === dayVersion
+              : fieldVersion === 'empty';
+        matches = previous?.[key] == null && unchanged;
+      } else matches = previous?.[key] != null && guard.recordVersion === dayVersion;
+      if (!matches) throw new PermanentMutationError('手机上的小账本已更新。已保留新记录，请同步后再查看。');
     }
-    const lastUpdate = previous ? Date.parse(previous.updated_at) : 0;
+    const lastUpdate = previous ? Date.parse(previous.updatedAt) : 0;
     const updatedAt = new Date(Math.max(Date.now(), Number.isFinite(lastUpdate) ? lastUpdate + 1 : 0)).toISOString();
     const checkIn: HabitCheckIn = {
-      ...(previous ? rowToHabitCheckIn(previous) : { date, water: null, fiber: null, movement: null, bowel: null }),
+      ...(previous ?? { date, water: null, fiber: null, movement: null, bowel: null }),
       [key]: level,
       updatedAt,
     };
@@ -110,7 +122,12 @@ export async function saveHabitLevel(
       profileId,
     );
     await rebuildDailySummary(checkIn.date, db, profileId);
-    return checkIn;
+    const saved = await db.getFirstAsync<HabitCheckInRow>(
+      'SELECT * FROM habit_checkins WHERE profile_id = $profileId AND date = $date',
+      { $profileId: profileId, $date: date },
+    );
+    if (!saved) throw new Error('无法确认小账本已保存。');
+    return rowToHabitCheckIn(saved);
   });
 }
 
@@ -119,7 +136,7 @@ export async function listHabitCheckInsPage(
 ): Promise<Page<HabitCheckIn, string>> {
   const db = await initializeDatabase();
   const limit = normalizePageSize(options.limit);
-  const rows = await db.getAllAsync<HabitCheckInRow>(habitCheckInPageSql, {
+  const rows = await db.getAllAsync<HabitCheckInRow>(getHabitCheckInPageSql(options.includeCleared), {
     $cursorDate: options.cursor ?? null,
     $fromDate: options.fromDate ?? null,
     $queryLimit: limit + 1,
@@ -135,11 +152,16 @@ export async function listHabitCheckInsPage(
 
 function rowToHabitCheckIn(row: HabitCheckInRow): HabitCheckIn {
   return {
-    bowel: isBowelStatus(row.bowel) ? row.bowel : null,
+    watchVersions: Object.fromEntries(
+      Object.entries(JSON.parse(row.watch_versions) as Record<string, string | null>).filter(
+        (entry): entry is [string, string] => entry[1] !== null,
+      ),
+    ),
+    bowel: !row.deleted_at && isBowelStatus(row.bowel) ? row.bowel : null,
     date: row.date,
-    fiber: isHabitLevel(row.fiber) ? row.fiber : null,
-    movement: isHabitLevel(row.movement) ? row.movement : null,
+    fiber: !row.deleted_at && isHabitLevel(row.fiber) ? row.fiber : null,
+    movement: !row.deleted_at && isHabitLevel(row.movement) ? row.movement : null,
     updatedAt: row.updated_at,
-    water: isHabitLevel(row.water) ? row.water : null,
+    water: !row.deleted_at && isHabitLevel(row.water) ? row.water : null,
   };
 }

@@ -56,6 +56,7 @@ export const useHabitStore = create<HabitState>((set, get) => ({
       const page = await listHabitCheckInsPage({
         fromDate: range.fromDate,
         limit: 90,
+        includeCleared: true,
         toDateExclusive: range.toDateExclusive,
       });
       if (revision !== hydrationRevision) return;
